@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Портрет врача">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef3e8"/><stop offset="1" stop-color="#d3e3cd"/></linearGradient></defs>
+<rect width="400" height="400" fill="url(#bg)"/>
+<circle cx="200" cy="150" r="118" fill="#ffffff" opacity=".22"/>
+<path d="M64 400c0-74 60-118 136-118s136 44 136 118z" fill="#ffffff"/>
+<path d="M170 292h60l14 30-44 46-44-46z" fill="#dbe9e5"/>
+<path d="M170 292l-34 16 34 52z" fill="#f1f6f4"/>
+<path d="M230 292l34 16-34 52z" fill="#f1f6f4"/>
+<path d="M180 244h40v54c0 12-40 12-40 0z" fill="#c99570"/>
+<ellipse cx="134" cy="184" rx="14" ry="20" fill="#c99570"/>
+<ellipse cx="266" cy="184" rx="14" ry="20" fill="#c99570"/>
+<ellipse cx="200" cy="180" rx="66" ry="76" fill="#e3b48d"/>
+  <path d="M132 176c0-54 30-82 68-82s68 28 68 82c0-18-10-30-24-36-14 8-30 12-44 12s-30-4-44-12c-14 6-24 18-24 36z" fill="#231f1c"/>
+  <path d="M132 176c0-10 4-20 10-27 4 40 8 62 14 74-16-10-24-28-24-47z" fill="#231f1c"/>
+  <path d="M268 176c0-10-4-20-10-27-4 40-8 62-14 74 16-10 24-28 24-47z" fill="#231f1c"/>
+
+<circle cx="178" cy="180" r="6" fill="#2b3a37"/>
+<circle cx="222" cy="180" r="6" fill="#2b3a37"/>
+<path d="M166 162c6-5 16-6 24-2" stroke="#4a3a30" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+<path d="M234 162c-6-5-16-6-24-2" stroke="#4a3a30" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+<path d="M200 186v16c0 4-4 6-7 8" stroke="#c99570" stroke-width="3" stroke-linecap="round" fill="none"/>
+<path d="M180 218c6 8 14 12 20 12s14-4 20-12" stroke="#8d4b41" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+  <g stroke="#3a4a47" stroke-width="2.4" fill="none" opacity=".85">
+    <rect x="158" y="164" width="34" height="26" rx="8"/><rect x="208" y="164" width="34" height="26" rx="8"/>
+    <path d="M192 176h16M146 172l12 4M254 172l-12 4"/>
+  </g>
+</svg>

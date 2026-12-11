@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Админ-панель — Implantatas</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="cab-body">
+
+<!-- ВХОД -->
+<div class="auth-wrap" id="authScreen">
+  <div class="auth-card">
+    <a class="logo" href="index.html">
+      <span class="logo-mark" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+          <path fill="#fff" d="M32 15.5c-4.6-3.6-10.4-3.7-12.9.3-2.2 3.5-.5 8.2 1.2 11.2 1.4 2.4 1.9 5 2.2 7.1.1 1 .9 1.6 1.8 1.6h15.4c.9 0 1.7-.6 1.8-1.6.3-2.1.8-4.7 2.2-7.1 1.7-3 3.4-7.7 1.2-11.2-2.5-4-8.3-3.9-12.9-.3z"/>
+          <path fill="#fff" opacity=".92" d="M27 36.6h10l-1.2 8.6a4.2 4.2 0 0 1-3.8 3.4 4.2 4.2 0 0 1-3.8-3.4z"/>
+          <g stroke="#0a5f50" stroke-width="1.9" stroke-linecap="round"><path d="M28.6 41.4h6.8"/><path d="M29.2 45.2h5.6"/></g>
+        </svg>
+      </span>
+      <span>Implantatas<small>админ-панель</small></span>
+    </a>
+
+    <div class="pin-hint">Демо-доступ администратора: PIN — <b>9999</b></div>
+
+    <form id="loginForm">
+      <div class="field">
+        <label for="loginPin">PIN-код</label>
+        <input id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="current-password">
+      </div>
+      <button class="btn btn--primary btn--block" type="submit">Войти</button>
+      <p class="form-note center" id="loginError" style="color:#c2453d;display:none">Неверный PIN-код</p>
+    </form>
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px">
+      <a class="back-link" style="margin:0" href="index.html">← Вернуться на сайт</a>
+      <a class="back-link" style="margin:0" href="cabinet.html">Кабинет врача →</a>
+    </div>
+  </div>
+</div>
+
+<!-- ПАНЕЛЬ -->
+<div id="appShell" hidden>
+  <header class="app-header">
+    <div class="container app-header-inner">
+      <a class="logo" href="index.html">
+      <span class="logo-mark" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+          <path fill="#fff" d="M32 15.5c-4.6-3.6-10.4-3.7-12.9.3-2.2 3.5-.5 8.2 1.2 11.2 1.4 2.4 1.9 5 2.2 7.1.1 1 .9 1.6 1.8 1.6h15.4c.9 0 1.7-.6 1.8-1.6.3-2.1.8-4.7 2.2-7.1 1.7-3 3.4-7.7 1.2-11.2-2.5-4-8.3-3.9-12.9-.3z"/>
+          <path fill="#fff" opacity=".92" d="M27 36.6h10l-1.2 8.6a4.2 4.2 0 0 1-3.8 3.4 4.2 4.2 0 0 1-3.8-3.4z"/>
+          <g stroke="#0a5f50" stroke-width="1.9" stroke-linecap="round"><path d="M28.6 41.4h6.8"/><path d="M29.2 45.2h5.6"/></g>
+        </svg>
+      </span>
+      <span>Implantatas<small>админ-панель</small></span>
+    </a>
+      <div class="app-user">
+        <div class="who"><b>Администратор</b><span class="muted">врачи и работы</span></div>
+        <button class="btn btn--ghost btn--sm" id="logoutBtn">Выйти</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <nav class="tabs" id="tabs">
+      <a class="tab" href="#/doctors" data-tab="doctors">Врачи</a>
+      <a class="tab" href="#/works" data-tab="works">Работы</a>
+    </nav>
+    <main id="view"></main>
+  </div>
+</div>
+
+<!-- МОДАЛКА -->
+<div class="overlay" id="modal">
+  <div class="modal modal--wide">
+    <div class="modal-head">
+      <div>
+        <h3 id="modalTitle" style="font-size:1.15rem"></h3>
+        <p class="small muted" id="modalSub" style="margin-top:4px"></p>
+      </div>
+      <button class="modal-close" data-close-modal aria-label="Закрыть">✕</button>
+    </div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/store.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

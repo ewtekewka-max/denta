@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Портрет врача">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbeceb"/><stop offset="1" stop-color="#f2d3d0"/></linearGradient></defs>
+<rect width="400" height="400" fill="url(#bg)"/>
+<circle cx="200" cy="150" r="118" fill="#ffffff" opacity=".22"/>
+<path d="M64 400c0-74 60-118 136-118s136 44 136 118z" fill="#ffffff"/>
+<path d="M170 292h60l14 30-44 46-44-46z" fill="#dbe9e5"/>
+<path d="M170 292l-34 16 34 52z" fill="#f1f6f4"/>
+<path d="M230 292l34 16-34 52z" fill="#f1f6f4"/>
+<path d="M180 244h40v54c0 12-40 12-40 0z" fill="#d9a988"/>
+<ellipse cx="134" cy="184" rx="14" ry="20" fill="#d9a988"/>
+<ellipse cx="266" cy="184" rx="14" ry="20" fill="#d9a988"/>
+<ellipse cx="200" cy="180" rx="66" ry="76" fill="#f2cdb0"/>
+  <circle cx="200" cy="86" r="24" fill="#4a3324"/>
+  <path d="M132 178c0-52 30-80 68-80s68 28 68 80c0-16-8-26-20-32-14 8-30 12-48 12s-34-4-48-12c-12 6-20 16-20 32z" fill="#4a3324"/>
+
+<circle cx="178" cy="180" r="6" fill="#2b3a37"/>
+<circle cx="222" cy="180" r="6" fill="#2b3a37"/>
+<path d="M166 162c6-5 16-6 24-2" stroke="#4a3a30" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+<path d="M234 162c-6-5-16-6-24-2" stroke="#4a3a30" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+<path d="M200 186v16c0 4-4 6-7 8" stroke="#d9a988" stroke-width="3" stroke-linecap="round" fill="none"/>
+<path d="M180 218c6 8 14 12 20 12s14-4 20-12" stroke="#8d4b41" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+
+</svg>
