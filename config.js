@@ -9,6 +9,6 @@
    service_role key сюда класть НЕЛЬЗЯ ни при каких условиях. */
 
 window.SUPABASE = {
-  url: '',        // например: 'https://lpphcqlpvwgeqxtivehm.supabase.co/rest/v1/'
-  anonKey: ''     // например: 'sb_secret_s-SxPnli_h283rGjVKKkTg_iEazIti8'
+  url: '',        // например: 'https://lpphcqlpvwgeqxtivehm.supabase.co'
+  anonKey: ''     // например: 'sb_publishable_OOFk-8byEmoz7_dMTwAHbQ_3XfRsf36'
 };
