@@ -1,6 +1,5 @@
 /* Implantatas — публичная часть: врачи, работы, форма записи */
 (function () {
-  AKTISH.seed();
 
   const overlay = document.getElementById('bookingOverlay');
   const form = document.getElementById('bookingForm');
@@ -169,46 +168,87 @@
   burger.addEventListener('click', () => nav.classList.toggle('is-open'));
   nav.addEventListener('click', (e) => { if (e.target.tagName === 'A') nav.classList.remove('is-open'); });
 
-  /* ---------- контакты из настроек (js/store.js → CLINIC) ---------- */
+  /* ---------- контакты и цены из настроек (Supabase / CLINIC) ---------- */
+  const setText = (id, value) => {
+    const el = document.getElementById(id);
+    if (el && value) el.textContent = value;
+  };
+  const setHref = (id, value) => {
+    const el = document.getElementById(id);
+    if (el && value) el.href = value;
+  };
+
   function applyContacts() {
     const c = AKTISH.CLINIC || {};
+
+    if (c.phone) {
+      setText('tel1', c.phone);
+      setHref('tel1', 'tel:' + (c.phoneHref || ''));
+      setText('callBtn', 'Позвонить');
+    }
+    if (c.phone2) {
+      setText('tel2', c.phone2);
+      setHref('tel2', 'tel:' + (c.phone2Href || ''));
+    }
+    if (c.phone) setText('waPhone', c.phone);
+    if (c.address) setText('addr1', c.address);
+    if (c.addressNote) setText('addrNote', c.addressNote);
+    if (c.city) setText('addrCity', c.city);
+    if (c.hoursWeek) setText('hoursWeek', c.hoursWeek);
+    if (c.hoursSun) setText('hoursSun', c.hoursSun);
+    if (c.mapUrl) {
+      setHref('addrLink', c.mapUrl);
+      setHref('mapBtn', c.mapUrl);
+    }
+    if (c.whatsapp) {
+      const wa = document.getElementById('waRow');
+      if (wa) wa.href = 'https://wa.me/' + c.whatsapp;
+      setHref('waBtn', 'https://wa.me/' + c.whatsapp);
+    }
+
     const handle = (c.instagram || '').trim();
     const url = (c.instagramUrl || '').trim();
-
-    const nodes = [
-      document.getElementById('igRow'),
-      document.getElementById('igBtn'),
-      document.getElementById('igFooter'),
-      document.getElementById('igBandBtn')
-    ].filter(Boolean);
-
-    const labels = [
-      document.getElementById('igHandle'),
-      document.getElementById('igHandleBand')
-    ].filter(Boolean);
+    const nodes = ['igRow', 'igBtn', 'igFooter', 'igBandBtn']
+      .map(id => document.getElementById(id)).filter(Boolean);
+    const labels = ['igHandle', 'igHandleBand']
+      .map(id => document.getElementById(id)).filter(Boolean);
 
     if (!handle || !url) {
-      // ссылку убрали в настройках — прячем все её вхождения
       nodes.forEach(el => { el.hidden = true; });
       const band = document.querySelector('.igband');
       if (band) band.hidden = true;
       return;
     }
-
     labels.forEach(el => { el.textContent = handle; });
     nodes.forEach(el => { el.href = url; });
-
-    // WhatsApp и телефоны — тоже из настроек
-    const wa = document.getElementById('waRow');
-    if (wa && c.whatsapp) wa.href = 'https://wa.me/' + c.whatsapp;
-
-    ['waBtn', 'callBtn'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el && c.whatsapp) el.href = id === 'waBtn' ? 'https://wa.me/' + c.whatsapp : 'tel:' + (c.phoneHref || '');
-    });
   }
 
-  renderDoctors();
-  renderWorks();
-  applyContacts();
+  /* ---------- цены ---------- */
+  function money(n) {
+    return Number(n).toLocaleString('ru-RU').replace(/,/g, ' ');
+  }
+
+  function renderPrices() {
+    const body = document.getElementById('priceBody');
+    const list = AKTISH.getServices ? AKTISH.getServices() : [];
+    if (!body || !list.length) return;
+
+    body.innerHTML = list.map(s => {
+      let price = '';
+      if (!s.from && !s.to) price = 'бесплатно';
+      else if (s.from === s.to) price = money(s.from) + ' сом';
+      else price = `${money(s.from)} – ${money(s.to)} сом`;
+      const note = (s.note && s.note.toLowerCase() !== price.toLowerCase()) ? ` <span class="muted small">— ${s.note}</span>` : '';
+      return `<tr><td>${s.name}${note}</td><td>${price}</td></tr>`;
+    }).join('');
+  }
+
+  /* ---------- запуск ---------- */
+  (async function boot() {
+    try { await AKTISH.init(); } catch (e) { console.error(e); }
+    renderDoctors();
+    renderWorks();
+    renderPrices();
+    applyContacts();
+  })();
 })();

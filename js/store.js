@@ -1,33 +1,77 @@
-/* Implantatas — общий слой данных: врачи, работы, записи, пациенты */
+/* Implantatas — слой данных.
+   Два режима:
+   • cloud  — если в js/config.js указаны url и anonKey (Supabase);
+   • local  — иначе, данные в localStorage браузера (демо).
+   Интерфейс одинаковый, страницы про режим ничего не знают. */
 const AKTISH = (() => {
-  const KEY_APPTS = 'aktish_appointments_v1';
-  const KEY_PATIENTS = 'aktish_patients_v1';
-  const KEY_DOCTORS = 'aktish_doctors_v1';
-  const KEY_WORKS = 'aktish_works_v1';
-  const KEY_SEED = 'aktish_seeded_v1';
+  const VERSION = '2026-12-12';
+
+  /* Ключи могут прийти с пробелами, кавычками или лишним слэшем — чистим */
+  function cleanUrl(v) {
+    let s = String(v == null ? '' : v).trim().replace(/^['"]+|['"]+$/g, '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+    s = s.replace(/\/+$/, '');
+    s = s.replace(/\/(rest|auth)\/v1$/i, '');
+    return s;
+  }
+  function cleanKey(v) {
+    return String(v == null ? '' : v).trim().replace(/^['"]+|['"]+$/g, '').trim();
+  }
+
+  const RAW = window.SUPABASE || {};
+  const URL_CLEAN = cleanUrl(RAW.url);
+  const KEY_CLEAN = cleanKey(RAW.anonKey);
+  const CLOUD = !!(URL_CLEAN && KEY_CLEAN && KEY_CLEAN.length >= 20);
+  const API = CLOUD ? URL_CLEAN : '';
+
+  /* Почему не облако — нужно для подсказки на экране входа */
+  const CONFIG_REASON = CLOUD ? '' :
+    (!window.SUPABASE ? 'js/config.js не подключён (нет объекта window.SUPABASE)' :
+     !URL_CLEAN ? 'в js/config.js не заполнен url' :
+     !KEY_CLEAN ? 'в js/config.js не заполнен anonKey' :
+     'anonKey слишком короткий — похоже, скопирован частично');
+
+  const K = {
+    doctors: 'aktish_doctors_v2',
+    works: 'aktish_works_v2',
+    appts: 'aktish_appointments_v2',
+    patients: 'aktish_patients_v2',
+    seeded: 'aktish_seeded_v2',
+    auth: 'aktish_auth_v2'
+  };
 
   const DEFAULT_DOCTORS = [
-    { id: 'aman',    name: 'Аман Жергезбаев', role: 'Главный врач · ортопед, имплантолог', desc: 'Стаж 14 лет. Имплантация, протезирование, сложные случаи.', photo: 'assets/doc-aman.svg',    pin: '1111' },
-    { id: 'aigul',   name: 'Айгуль Сыдыкова', role: 'Терапевт · эндодонтист',              desc: 'Стаж 9 лет. Лечение каналов, реставрация зубов.',           photo: 'assets/doc-aigul.svg',   pin: '1111' },
-    { id: 'daniyar', name: 'Данияр Осмонов',  role: 'Хирург · имплантолог',                desc: 'Стаж 11 лет. Удаление, имплантация, костная пластика.',     photo: 'assets/doc-daniyar.svg', pin: '1111' },
-    { id: 'aizhan',  name: 'Айжан Маматова',  role: 'Детский стоматолог',                  desc: 'Стаж 7 лет. Дети с 1 года, лечение без страха.',            photo: 'assets/doc-aizhan.svg',  pin: '1111' }
+    { id: 'aman', name: 'Аман Жергезбаев', role: 'Главный врач · ортопед, имплантолог', desc: 'Стаж 14 лет. Имплантация, протезирование, сложные случаи.', photo: 'assets/doc-aman.svg', pin: '1111', sort: 1 },
+    { id: 'aigul', name: 'Айгуль Сыдыкова', role: 'Терапевт · эндодонтист', desc: 'Стаж 9 лет. Лечение каналов, реставрация зубов.', photo: 'assets/doc-aigul.svg', pin: '1111', sort: 2 },
+    { id: 'daniyar', name: 'Данияр Осмонов', role: 'Хирург · имплантолог', desc: 'Стаж 11 лет. Удаление, имплантация, костная пластика.', photo: 'assets/doc-daniyar.svg', pin: '1111', sort: 3 },
+    { id: 'aizhan', name: 'Айжан Маматова', role: 'Детский стоматолог', desc: 'Стаж 7 лет. Дети с 1 года, лечение без страха.', photo: 'assets/doc-aizhan.svg', pin: '1111', sort: 4 }
   ];
 
   const DEFAULT_WORKS = [
-    { id: 'w1', title: 'Реставрация фронтальных зубов', category: 'Лечение',       desc: 'Композитная реставрация, 2 визита', image: 'assets/photos/work-1.jpg' },
-    { id: 'w2', title: 'Имплантация + коронка',          category: 'Имплантация',   desc: 'Имплант Osstem, коронка из циркония', image: 'assets/photos/work-2.jpg' },
-    { id: 'w3', title: 'Керамические виниры',            category: 'Виниры',        desc: '6 виниров, цифровое моделирование улыбки', image: 'assets/photos/work-3.jpg' }
+    { id: 'w1', title: 'Реставрация фронтальных зубов', category: 'Лечение', desc: 'Композитная реставрация, 2 визита', image: 'assets/photos/work-1.jpg', sort: 1 },
+    { id: 'w2', title: 'Имплантация + коронка', category: 'Имплантация', desc: 'Имплант Osstem, коронка из циркония', image: 'assets/photos/work-2.jpg', sort: 2 },
+    { id: 'w3', title: 'Керамические виниры', category: 'Виниры', desc: '6 виниров, цифровое моделирование улыбки', image: 'assets/photos/work-3.jpg', sort: 3 }
   ];
 
-  const CATEGORIES = ['Лечение', 'Имплантация', 'Протезирование', 'Виниры', 'Ортодонтия', 'Чистка', 'Детское'];
+  const DEFAULT_SERVICES = [
+    { id: 's1', name: 'Консультация и осмотр', note: 'бесплатно', from: 0, to: 0, sort: 1 },
+    { id: 's2', name: 'Снимок (прицельный)', note: '', from: 300, to: 300, sort: 2 },
+    { id: 's3', name: 'Лечение кариеса', note: 'пломба из светового композита', from: 1800, to: 4500, sort: 3 },
+    { id: 's4', name: 'Лечение каналов', note: 'за 1 канал', from: 3000, to: 3000, sort: 4 },
+    { id: 's5', name: 'Профессиональная чистка', note: 'ультразвук + Air Flow', from: 2500, to: 3500, sort: 5 },
+    { id: 's6', name: 'Удаление зуба', note: '', from: 1500, to: 5000, sort: 6 },
+    { id: 's7', name: 'Имплант под ключ', note: 'имплант + коронка', from: 28000, to: 45000, sort: 7 },
+    { id: 's8', name: 'Коронка', note: 'цирконий / металлокерамика', from: 12000, to: 22000, sort: 8 },
+    { id: 's9', name: 'Брекеты, полный курс', note: '', from: 35000, to: 75000, sort: 9 },
+    { id: 's10', name: 'Детский приём', note: '', from: 1200, to: 3000, sort: 10 }
+  ];
 
-  /* Контакты клиники — меняются в одном месте */
-  const CLINIC = {
+  const DEFAULT_SETTINGS = {
     name: 'Implantatas',
-    tagline: 'имплантология · стоматология',
-    phone: '+996 770 54 77 97',                 // мобильный, он же WhatsApp
+    phone: '+996 770 54 77 97',
     phoneHref: '+996770547797',
-    phone2: '+996 (312) 54-79-97',              // городской
+    phone2: '+996 (312) 54-79-97',
     phone2Href: '+996312547997',
     whatsapp: '996770547797',
     instagram: '@implantatas',
@@ -36,47 +80,55 @@ const AKTISH = (() => {
     addressNote: 'цокольный этаж · Октябрьский район',
     city: 'Бишкек, 720005',
     mapUrl: 'https://2gis.kg/bishkek/search/%D0%90%D0%B1%D0%B4%D1%80%D0%B0%D1%85%D0%BC%D0%B0%D0%BD%D0%BE%D0%B2%D0%B0%20307',
-    mapUrlGoogle: 'https://www.google.com/maps/search/?api=1&query=Implantatas+%D0%91%D0%B8%D1%88%D0%BA%D0%B5%D0%BA+%D0%90%D0%B1%D0%B4%D1%80%D0%B0%D1%85%D0%BC%D0%B0%D0%BD%D0%BE%D0%B2%D0%B0+307'
+    hoursWeek: 'Пн–Сб: 09:00 – 19:00',
+    hoursSun: 'Воскресенье — выходной'
   };
+
+  const CATEGORIES = ['Лечение', 'Имплантация', 'Протезирование', 'Виниры', 'Ортодонтия', 'Чистка', 'Детское'];
 
   const SERVICES = [
     'Консультация', 'Лечение кариеса', 'Чистка и профилактика', 'Имплантация',
     'Коронки и протезы', 'Брекеты и элайнеры', 'Детский приём', 'Болит зуб — срочно'
   ];
 
-  /* --- хранилище --- */
+  const cache = { doctors: [], works: [], services: [], appointments: [], patients: [] };
   let memory = {};
-  function read(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
-      if (key in memory) return memory[key];
-    } catch (e) { /* приватный режим / file:// */ }
+  let session = null;
+  let me = null;
+  let onError = (msg) => { const t = document.getElementById('toast'); if (t) { t.textContent = msg; t.classList.add('is-visible'); setTimeout(() => t.classList.remove('is-visible'), 3000); } else { console.warn(msg); } };
+
+  /* ---------------- локальное хранилище ---------------- */
+  function lsRead(key, fallback) {
+    try { const raw = localStorage.getItem(key); if (raw) return JSON.parse(raw); }
+    catch (e) {}
     return key in memory ? memory[key] : fallback;
   }
-  function write(key, value) {
+  function lsWrite(key, value) {
     memory[key] = value;
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
     return value;
   }
 
-  /* --- утилиты --- */
-  function uid(prefix) {
-    return (prefix || 'id') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  /* ---------------- утилиты ---------------- */
+  function uid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
   }
   function todayISO() {
     const d = new Date();
     return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   }
   function addDaysISO(days) {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
+    const d = new Date(); d.setDate(d.getDate() + days);
     return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   }
   const MONTHS = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
   function formatDate(iso) {
     if (!iso) return '—';
-    const p = String(iso).split('-');
+    const p = String(iso).slice(0, 10).split('-');
     if (p.length < 3) return iso;
     return `${Number(p[2])} ${MONTHS[Number(p[1]) - 1]} ${p[0]}`;
   }
@@ -86,121 +138,481 @@ const AKTISH = (() => {
     if (iso === addDaysISO(-1)) return 'Вчера';
     return formatDate(iso);
   }
-  function normalizePhone(v) { return String(v || '').replace(/[^\d+]/g, ''); }
+  const normalizePhone = (v) => String(v || '').replace(/[^\d+]/g, '');
 
-  /* --- ВРАЧИ --- */
-  function allDoctors() {
-    const list = read(KEY_DOCTORS, null);
-    if (Array.isArray(list)) return list;   // пустой список — это тоже ответ, демо не подмешиваем
-    return DEFAULT_DOCTORS.map(d => Object.assign({ active: true, deleted: false }, d));
+  /* ---------------- HTTP к Supabase ---------------- */
+  async function http(path, opts) {
+    const o = opts || {};
+    const token = (session && session.access_token) || KEY_CLEAN;
+    const headers = Object.assign({
+      apikey: KEY_CLEAN,
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json'
+    }, o.headers || {});
+    if (o.prefer) headers.Prefer = o.prefer;
+
+    const res = await fetch(API + path, {
+      method: o.method || 'GET',
+      headers,
+      body: o.body ? JSON.stringify(o.body) : undefined
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error((o.what || 'Запрос') + ': ' + res.status + ' ' + text.slice(0, 200));
+    if (!text) return null;
+    try { return JSON.parse(text); } catch (e) { return null; }
   }
-  function saveDoctors(list) { return write(KEY_DOCTORS, list); }
-  function getDoctors() { return allDoctors().filter(d => !d.deleted); }
-  function publicDoctors() { return allDoctors().filter(d => !d.deleted && d.active !== false); }
-  function getDoctor(id) { return allDoctors().find(d => d.id === id) || null; }
-  function doctorById(id) {
-    const d = getDoctor(id);
-    return d || { id: 'any', name: 'Любой свободный', role: '', photo: '', pin: '' };
+
+  const rest = (path, o) => http('/rest/v1/' + path, o);
+  function fail(err) {
+    console.error(err);
+    onError('Не удалось сохранить на сервере. Проверьте интернет и права доступа.');
   }
-  function doctorName(id) {
-    const d = getDoctor(id);
-    if (!d) return 'Врач удалён';
-    return d.name;
+
+  /* ---------------- маппинг строк БД → приложение ---------------- */
+  const mapDoctor = (r) => ({
+    id: r.id, name: r.name || '', role: r.role || '', desc: r.description || '',
+    photo: r.photo_url || '', active: r.is_active !== false,
+    sort: r.sort_order || 0, createdAt: r.created_at
+  });
+  const mapWork = (r) => ({
+    id: r.id, title: r.title || '', category: r.category || '', desc: r.description || '',
+    image: r.image_url || '', active: r.is_active !== false, sort: r.sort_order || 0,
+    consent: !!r.patient_consent, createdAt: r.created_at
+  });
+  const mapService = (r) => ({
+    id: r.id, name: r.name || '', note: r.note || '',
+    from: r.price_from, to: r.price_to, sort: r.sort_order || 0, active: r.is_active !== false
+  });
+  const mapVisit = (r) => ({
+    id: r.id, date: r.visit_date, doctor: r.doctor_id, tooth: r.tooth || '',
+    complaint: r.complaint || '', diagnosis: r.diagnosis || '',
+    treatment: r.treatment || '', sum: r.amount || ''
+  });
+  const mapPatient = (r) => ({
+    id: r.id, name: r.full_name || '', phone: r.phone || '', birth: r.birth || '',
+    allergy: r.allergy || '', notes: r.notes || '', doctor: r.doctor_id,
+    createdAt: r.created_at,
+    visits: (r.visits || []).map(mapVisit).sort((a, b) => String(b.date).localeCompare(String(a.date)))
+  });
+  const mapAppt = (r) => ({
+    id: r.id, name: r.name || '', phone: r.phone || '', doctor: r.doctor_id,
+    service: r.service || '', date: r.date, time: r.time, comment: r.comment || '',
+    status: r.status || 'new', source: r.source || 'site', createdAt: r.created_at
+  });
+  const mapSettings = (r) => ({
+    name: r.name || DEFAULT_SETTINGS.name,
+    phone: r.phone || DEFAULT_SETTINGS.phone,
+    phoneHref: (r.phone || '').replace(/[^\d+]/g, '') || DEFAULT_SETTINGS.phoneHref,
+    phone2: r.phone2 || '',
+    phone2Href: (r.phone2 || '').replace(/[^\d+]/g, ''),
+    whatsapp: r.whatsapp || DEFAULT_SETTINGS.whatsapp,
+    instagram: r.instagram ? '@' + String(r.instagram).replace(/^.*instagram\.com\//, '').replace(/[@/].*$/, '') : '',
+    instagramUrl: r.instagram || '',
+    address: r.address || DEFAULT_SETTINGS.address,
+    addressNote: r.address_note || '',
+    city: r.city || '',
+    mapUrl: r.map_url || DEFAULT_SETTINGS.mapUrl,
+    hoursWeek: r.hours_week || DEFAULT_SETTINGS.hoursWeek,
+    hoursSun: r.hours_sun || DEFAULT_SETTINGS.hoursSun
+  });
+
+  /* ---------------- загрузка ---------------- */
+  async function loadPublic() {
+    if (!CLOUD) {
+      cache.doctors = lsRead(K.doctors, null) || DEFAULT_DOCTORS.slice();
+      cache.works = lsRead(K.works, null) || DEFAULT_WORKS.slice();
+      cache.services = DEFAULT_SERVICES.slice();
+      return;
+    }
+    const [docs, works, svcs, sets] = await Promise.all([
+      rest('doctors?select=*&order=sort_order.asc'),
+      rest('works?select=*&order=sort_order.asc'),
+      rest('services?select=*&order=sort_order.asc'),
+      rest('settings?select=*&id=eq.1')
+    ]);
+    cache.doctors = (docs || []).map(mapDoctor);
+    cache.works = (works || []).map(mapWork);
+    cache.services = (svcs || []).map(mapService);
+    cache.settings = sets && sets[0] ? mapSettings(sets[0]) : null;
   }
+
+  async function loadStaffData() {
+    if (!CLOUD || !session) return;
+    const [appts, pats] = await Promise.all([
+      rest('appointments?select=*&order=date.asc,time.asc'),
+      rest('patients?select=*,visits(*)&order=created_at.desc')
+    ]);
+    cache.appointments = (appts || []).map(mapAppt);
+    cache.patients = (pats || []).map(mapPatient);
+  }
+
+  /* ---------------- авторизация ---------------- */
+  function saveSession(data) {
+    session = data;
+    try { localStorage.setItem(K.auth, JSON.stringify(data)); } catch (e) {}
+  }
+  function clearSession() {
+    session = null; me = null;
+    try { localStorage.removeItem(K.auth); } catch (e) {}
+  }
+
+  async function loadMe() {
+    if (!CLOUD || !session) { me = null; return null; }
+    const rows = await rest('staff?select=*,doctors(*)&user_id=eq.' + session.user_id);
+    const row = rows && rows[0];
+    me = row ? {
+      id: row.user_id,
+      role: row.role || 'doctor',
+      doctorId: row.doctor_id,
+      fullName: row.full_name || '',
+      doctor: row.doctors ? mapDoctor(row.doctors) : (cache.doctors.find(d => d.id === row.doctor_id) || null)
+    } : null;
+    return me;
+  }
+
+  async function login(email, password) {
+    if (!CLOUD) throw new Error('Вход по почте доступен только с настроенным Supabase');
+    const res = await fetch(API + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { apikey: KEY_CLEAN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: password })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const raw = String(data.error_description || data.msg || data.error || '');
+      let text = 'Неверная почта или пароль';
+      if (/email not confirmed/i.test(raw)) text = 'Почта не подтверждена. Проверьте письмо.';
+      else if (/rate limit|too many/i.test(raw)) text = 'Слишком много попыток. Подождите минуту.';
+      else if (!/invalid|credentials|grant/i.test(raw) && raw) text = raw;
+      throw new Error(text);
+    }
+
+    saveSession({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: Date.now() + (data.expires_in || 3600) * 1000,
+      user_id: data.user && data.user.id
+    });
+    await loadMe();
+    if (!me) {
+      clearSession();
+      throw new Error('Аккаунт не привязан к сотруднику. Обратитесь к администратору.');
+    }
+    await loadStaffData();
+    return me;
+  }
+
+  async function refreshSession() {
+    if (!CLOUD || !session || !session.refresh_token) return false;
+    if (session.expires_at && session.expires_at - 60000 > Date.now()) return true;
+    const res = await fetch(API + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { apikey: KEY_CLEAN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: session.refresh_token })
+    });
+    if (!res.ok) { clearSession(); return false; }
+    const data = await res.json();
+    saveSession({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: Date.now() + (data.expires_in || 3600) * 1000,
+      user_id: data.user && data.user.id
+    });
+    return true;
+  }
+
+  function logout() {
+    if (CLOUD && session && session.access_token) {
+      fetch(API + '/auth/v1/logout', {
+        method: 'POST',
+        headers: { apikey: KEY_CLEAN, Authorization: 'Bearer ' + session.access_token }
+      }).catch(() => {});
+    }
+    clearSession();
+  }
+
+  /* ---------------- запуск ---------------- */
+  async function init() {
+    if (!CLOUD) {
+      console.warn(
+        '[Implantatas] Демо-режим: Supabase не подключён — ' + CONFIG_REASON + '. ' +
+        'Данные хранятся только в этом браузере. Проверить: AKTISH.diagnose()'
+      );
+    }
+    if (CLOUD) {
+      const stored = lsRead(K.auth, null);
+      if (stored && stored.access_token) {
+        session = stored;
+        try {
+          const ok = await refreshSession();
+          if (ok) { await loadMe(); if (me) await loadStaffData(); }
+        } catch (e) { console.warn(e); }
+      }
+      await loadPublic();
+    } else {
+      seed();
+      cache.appointments = lsRead(K.appts, []) || [];
+      cache.patients = lsRead(K.patients, []) || [];
+      await loadPublic();
+    }
+    return CLOUD ? 'cloud' : 'local';
+  }
+
+  async function refresh() {
+    if (!CLOUD) {
+      cache.appointments = lsRead(K.appts, []) || [];
+      cache.patients = lsRead(K.patients, []) || [];
+      await loadPublic();
+      return;
+    }
+    await loadPublic();
+    if (session) { await refreshSession(); await loadStaffData(); }
+  }
+
+  /* ---------------- демо-данные (только local) ---------------- */
+  function seed() {
+    if (CLOUD) return;
+    if (!Array.isArray(lsRead(K.doctors, null))) lsWrite(K.doctors, DEFAULT_DOCTORS.slice());
+    if (!Array.isArray(lsRead(K.works, null))) lsWrite(K.works, DEFAULT_WORKS.slice());
+    if (lsRead(K.seeded, false)) return;
+
+    const docs = lsRead(K.doctors, DEFAULT_DOCTORS);
+    const dId = (i) => (docs[i] || docs[0] || {}).id;
+
+    const patients = [
+      {
+        id: 'p_demo1', name: 'Айгуль Керимова', phone: '+996 555 120 340', birth: '1992-04-18',
+        doctor: dId(1), allergy: 'Лидокаин', notes: 'Боится бормашины, нужна седация.',
+        createdAt: new Date().toISOString(),
+        visits: [
+          { id: 'v1', date: addDaysISO(-40), doctor: dId(1), tooth: '36', complaint: 'Боль при накусывании', diagnosis: 'Хронический пульпит', treatment: 'Пломбирование каналов, 2 визита', sum: '4 200 сом' },
+          { id: 'v2', date: addDaysISO(-5), doctor: dId(0), tooth: '—', complaint: 'Профосмотр', diagnosis: 'Здоров', treatment: 'Чистка Air Flow', sum: '2 500 сом' }
+        ]
+      },
+      {
+        id: 'p_demo2', name: 'Данияр Асанов', phone: '+996 700 884 512', birth: '1985-11-02',
+        doctor: dId(2), allergy: 'нет', notes: 'Имплантация 46 зуба, 2 этап через 3 месяца.',
+        createdAt: new Date().toISOString(),
+        visits: [{ id: 'v3', date: addDaysISO(-70), doctor: dId(2), tooth: '46', complaint: 'Отсутствует зуб', diagnosis: 'Дефект зубного ряда', treatment: 'Установлен имплант Osstem', sum: '32 000 сом' }]
+      },
+      {
+        id: 'p_demo3', name: 'Айжан Маматова (ребёнок)', phone: '+996 559 442 118', birth: '2018-06-21',
+        doctor: dId(3), allergy: 'нет', notes: 'Первый визит прошёл спокойно.',
+        createdAt: new Date().toISOString(),
+        visits: [{ id: 'v4', date: addDaysISO(-15), doctor: dId(3), tooth: '75', complaint: 'Кариозное пятно', diagnosis: 'Кариес в стадии пятна', treatment: 'Серебрение, фторирование', sum: '1 500 сом' }]
+      }
+    ];
+
+    const appointments = [
+      { id: 'ap_demo1', name: 'Айгуль Керимова', phone: '+996 555 120 340', doctor: dId(1), service: 'Лечение кариеса', date: todayISO(), time: '10:00', comment: 'Продолжение лечения 36 зуба', status: 'confirmed', source: 'cabinet' },
+      { id: 'ap_demo2', name: 'Нурлан Сыдыков', phone: '+996 772 330 190', doctor: dId(0), service: 'Имплантация', date: todayISO(), time: '13:00', comment: 'Консультация по импланту', status: 'new', source: 'site' },
+      { id: 'ap_demo3', name: 'Гульнара О.', phone: '+996 500 771 224', doctor: dId(0), service: 'Брекеты и элайнеры', date: todayISO(), time: '16:00', comment: 'Хочет узнать стоимость', status: 'confirmed', source: 'site' },
+      { id: 'ap_demo4', name: 'Эрмек Токтогулов', phone: '+996 707 208 663', doctor: dId(2), service: 'Болит зуб — срочно', date: addDaysISO(1), time: '11:00', comment: 'Опухла щека слева', status: 'new', source: 'site' },
+      { id: 'ap_demo5', name: 'Айжан Маматова (ребёнок)', phone: '+996 559 442 118', doctor: dId(3), service: 'Детский приём', date: addDaysISO(2), time: '15:00', comment: 'Плановый осмотр', status: 'confirmed', source: 'cabinet' }
+    ];
+
+    if (!lsRead(K.patients, []).length) lsWrite(K.patients, patients);
+    if (!lsRead(K.appts, []).length) lsWrite(K.appts, appointments);
+    lsWrite(K.seeded, true);
+  }
+
+  /* ---------------- чтение (синхронно из кэша) ---------------- */
+  const settings = () => Object.assign({}, DEFAULT_SETTINGS, cache.settings || {});
+  const CLINIC = new Proxy({}, { get: (_, prop) => settings()[prop] });
+
+  const getDoctors = () => cache.doctors.slice();
+  const publicDoctors = () => cache.doctors.filter(d => d.active !== false);
+  const getDoctor = (id) => cache.doctors.find(d => d.id === id) || null;
+  const doctorById = (id) => getDoctor(id) || { id: 'any', name: 'Любой свободный', role: '', photo: '' };
+  const doctorName = (id) => { const d = getDoctor(id); return d ? d.name : 'Врач удалён'; };
+
+  const getWorks = (onlyActive) => cache.works
+    .filter(w => !onlyActive || w.active !== false)
+    .slice()
+    .sort((a, b) => (a.sort || 0) - (b.sort || 0));
+
+  const getServices = () => cache.services.filter(s => s.active !== false).slice().sort((a, b) => (a.sort || 0) - (b.sort || 0));
+
+  const getAppointments = () => cache.appointments.slice();
+  const getPatients = () => cache.patients.slice();
+  const getPatient = (id) => cache.patients.find(p => p.id === id) || null;
+
+  /* ---------------- запись ---------------- */
+  const rowDoctor = (p) => {
+    const r = {};
+    if ('name' in p) r.name = p.name;
+    if ('role' in p) r.role = p.role;
+    if ('desc' in p) r.description = p.desc;
+    if ('photo' in p) r.photo_url = p.photo;
+    if ('active' in p) r.is_active = p.active;
+    if ('sort' in p) r.sort_order = p.sort;
+    return r;
+  };
+  const rowWork = (p) => {
+    const r = {};
+    if ('title' in p) r.title = p.title;
+    if ('category' in p) r.category = p.category;
+    if ('desc' in p) r.description = p.desc;
+    if ('image' in p) r.image_url = p.image;
+    if ('active' in p) r.is_active = p.active;
+    if ('sort' in p) r.sort_order = p.sort;
+    if ('consent' in p) r.patient_consent = p.consent;
+    return r;
+  };
+  const rowAppt = (p) => {
+    const r = {};
+    if ('name' in p) r.name = p.name;
+    if ('phone' in p) r.phone = p.phone;
+    if ('doctor' in p) r.doctor_id = p.doctor || null;
+    if ('service' in p) r.service = p.service;
+    if ('date' in p) r.date = p.date;
+    if ('time' in p) r.time = p.time;
+    if ('comment' in p) r.comment = p.comment;
+    if ('status' in p) r.status = p.status;
+    if ('source' in p) r.source = p.source;
+    return r;
+  };
+  const rowPatient = (p) => {
+    const r = {};
+    if ('name' in p) r.full_name = p.name;
+    if ('phone' in p) r.phone = p.phone;
+    if ('birth' in p) r.birth = p.birth || null;
+    if ('allergy' in p) r.allergy = p.allergy;
+    if ('notes' in p) r.notes = p.notes;
+    if ('doctor' in p) r.doctor_id = p.doctor || null;
+    return r;
+  };
+  const rowVisit = (v, patientId) => ({
+    id: v.id, patient_id: patientId,
+    doctor_id: v.doctor || null,
+    visit_date: v.date || todayISO(),
+    tooth: v.tooth || null, complaint: v.complaint || null,
+    diagnosis: v.diagnosis || null, treatment: v.treatment || null,
+    amount: v.sum || null
+  });
+
+  /* ----- врачи ----- */
   function addDoctor(data) {
-    const list = allDoctors();
-    const doctor = Object.assign({
-      id: uid('doc'), name: '', role: '', desc: '', photo: '',
-      pin: '1111', active: true, deleted: false, createdAt: new Date().toISOString()
+    const doc = Object.assign({
+      id: uid(), name: '', role: '', desc: '', photo: '', active: true, sort: cache.doctors.length + 1
     }, data);
-    list.push(doctor);
-    saveDoctors(list);
-    return doctor;
+    cache.doctors.push(doc);
+    if (CLOUD) rest('doctors', { method: 'POST', body: rowDoctor(doc), prefer: 'return=minimal', what: 'Врач' }).catch(fail);
+    else lsWrite(K.doctors, cache.doctors);
+    return doc;
   }
   function updateDoctor(id, patch) {
-    const list = allDoctors().map(d => d.id === id ? Object.assign({}, d, patch) : d);
-    saveDoctors(list);
-    return getDoctor(id);
+    const cur = getDoctor(id); if (!cur) return null;
+    const next = Object.assign({}, cur, patch);
+    cache.doctors = cache.doctors.map(d => d.id === id ? next : d);
+    if (CLOUD) rest('doctors?id=eq.' + id, { method: 'PATCH', body: rowDoctor(patch), prefer: 'return=minimal', what: 'Врач' }).catch(fail);
+    else lsWrite(K.doctors, cache.doctors);
+    return next;
   }
   function deleteDoctor(id) {
-    // помечаем удалённым: имя остаётся в истории записей и визитов
-    const list = allDoctors().map(d => d.id === id ? Object.assign({}, d, { deleted: true, active: false }) : d);
-    saveDoctors(list);
+    const d = getDoctor(id); if (!d) return;
+    cache.doctors = cache.doctors.map(x => x.id === id ? Object.assign({}, x, { active: false }) : x);
+    if (CLOUD) {
+      // не удаляем строку: на неё ссылаются записи и истории визитов
+      rest('doctors?id=eq.' + id, { method: 'PATCH', body: { is_active: false }, prefer: 'return=minimal', what: 'Врач' }).catch(fail);
+    } else {
+      cache.doctors = cache.doctors.map(x => x.id === id ? Object.assign({}, x, { deleted: true, active: false }) : x);
+      lsWrite(K.doctors, cache.doctors);
+    }
   }
-  function restoreDoctor(id) {
-    const list = allDoctors().map(d => d.id === id ? Object.assign({}, d, { deleted: false, active: true }) : d);
-    saveDoctors(list);
-  }
+  function restoreDoctor(id) { return updateDoctor(id, { active: true, deleted: false }); }
 
-  /* --- РАБОТЫ (галерея) --- */
-  function getWorks(onlyActive) {
-    const list = read(KEY_WORKS, null);
-    const arr = Array.isArray(list) ? list : DEFAULT_WORKS.map(w => Object.assign({ active: true }, w));
-    return (onlyActive ? arr.filter(w => w.active !== false) : arr)
-      .slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  }
-  function saveWorks(list) { return write(KEY_WORKS, list); }
+  /* ----- работы ----- */
   function addWork(data) {
-    const list = getWorks(false);
     const work = Object.assign({
-      id: uid('w'), title: '', category: 'Лечение', desc: '', image: '',
-      active: true, createdAt: new Date().toISOString()
+      id: uid(), title: '', category: 'Лечение', desc: '', image: '', active: true, sort: cache.works.length + 1
     }, data);
-    list.unshift(work);
-    saveWorks(list);
+    cache.works.unshift(work);
+    if (CLOUD) rest('works', { method: 'POST', body: rowWork(work), prefer: 'return=minimal', what: 'Работа' }).catch(fail);
+    else lsWrite(K.works, cache.works);
     return work;
   }
   function updateWork(id, patch) {
-    const list = getWorks(false).map(w => w.id === id ? Object.assign({}, w, patch) : w);
-    saveWorks(list);
-    return list.find(w => w.id === id);
+    const cur = cache.works.find(w => w.id === id); if (!cur) return null;
+    const next = Object.assign({}, cur, patch);
+    cache.works = cache.works.map(w => w.id === id ? next : w);
+    if (CLOUD) rest('works?id=eq.' + id, { method: 'PATCH', body: rowWork(patch), prefer: 'return=minimal', what: 'Работа' }).catch(fail);
+    else lsWrite(K.works, cache.works);
+    return next;
   }
   function deleteWork(id) {
-    saveWorks(getWorks(false).filter(w => w.id !== id));
+    cache.works = cache.works.filter(w => w.id !== id);
+    if (CLOUD) rest('works?id=eq.' + id, { method: 'DELETE', prefer: 'return=minimal', what: 'Работа' }).catch(fail);
+    else lsWrite(K.works, cache.works);
   }
 
-  /* --- ЗАПИСИ --- */
-  function getAppointments() { return read(KEY_APPTS, []); }
-  function saveAppointments(list) { return write(KEY_APPTS, list); }
+  /* ----- записи ----- */
   function addAppointment(data) {
-    const list = getAppointments();
     const appt = Object.assign({
-      id: uid('ap'), status: 'new', createdAt: new Date().toISOString(), source: 'site'
+      id: uid(), status: 'new', source: 'site', createdAt: new Date().toISOString()
     }, data);
-    if (appt.doctor && !appt.doctorName) appt.doctorName = doctorName(appt.doctor);
-    list.push(appt);
-    saveAppointments(list);
+    cache.appointments.push(appt);
+    if (CLOUD) {
+      const body = Object.assign(rowAppt(appt), { id: appt.id });
+      if (appt.consent) body.consent_at = new Date().toISOString();
+      rest('appointments', { method: 'POST', body, prefer: 'return=minimal', what: 'Заявка' }).catch(fail);
+    } else {
+      lsWrite(K.appts, cache.appointments);
+    }
     return appt;
   }
   function updateAppointment(id, patch) {
-    const list = getAppointments().map(a => a.id === id ? Object.assign({}, a, patch) : a);
-    saveAppointments(list);
-    return list;
+    cache.appointments = cache.appointments.map(a => a.id === id ? Object.assign({}, a, patch) : a);
+    if (CLOUD) rest('appointments?id=eq.' + id, { method: 'PATCH', body: rowAppt(patch), prefer: 'return=minimal', what: 'Запись' }).catch(fail);
+    else lsWrite(K.appts, cache.appointments);
+    return cache.appointments;
   }
   function removeAppointment(id) {
-    saveAppointments(getAppointments().filter(a => a.id !== id));
+    cache.appointments = cache.appointments.filter(a => a.id !== id);
+    if (CLOUD) rest('appointments?id=eq.' + id, { method: 'DELETE', prefer: 'return=minimal', what: 'Запись' }).catch(fail);
+    else lsWrite(K.appts, cache.appointments);
   }
 
-  /* --- ПАЦИЕНТЫ --- */
-  function getPatients() { return read(KEY_PATIENTS, []); }
-  function savePatients(list) { return write(KEY_PATIENTS, list); }
-  function getPatient(id) { return getPatients().find(p => p.id === id) || null; }
+  /* ----- пациенты ----- */
   function addPatient(data) {
-    const list = getPatients();
-    const patient = Object.assign({
-      id: uid('p'), createdAt: new Date().toISOString(), visits: []
+    const p = Object.assign({
+      id: uid(), name: '', phone: '', birth: '', allergy: '', notes: '',
+      doctor: (me && me.doctorId) || null, createdAt: new Date().toISOString(), visits: []
     }, data);
-    list.unshift(patient);
-    savePatients(list);
-    return patient;
-  }
-  function updatePatient(id, patch) {
-    const list = getPatients().map(p => p.id === id ? Object.assign({}, p, patch) : p);
-    savePatients(list);
-    return getPatient(id);
+    cache.patients.unshift(p);
+    if (CLOUD) rest('patients', { method: 'POST', body: Object.assign(rowPatient(p), { id: p.id }), prefer: 'return=minimal', what: 'Пациент' }).catch(fail);
+    else lsWrite(K.patients, cache.patients);
+    return p;
   }
 
-  /* --- изображения --- */
+  function updatePatient(id, patch) {
+    const cur = getPatient(id); if (!cur) return null;
+    const next = Object.assign({}, cur, patch);
+
+    if (CLOUD) {
+      // отдельно синхронизируем визиты
+      if (Array.isArray(patch.visits)) {
+        const oldList = cur.visits || [];
+        const oldIds = new Set(oldList.map(v => v.id));
+        const newIds = new Set(patch.visits.map(v => v.id));
+        patch.visits.filter(v => !oldIds.has(v.id)).forEach(v =>
+          rest('visits', { method: 'POST', body: rowVisit(v, id), prefer: 'return=minimal', what: 'Визит' }).catch(fail));
+        oldList.filter(v => !newIds.has(v.id)).forEach(v =>
+          rest('visits?id=eq.' + v.id, { method: 'DELETE', prefer: 'return=minimal', what: 'Визит' }).catch(fail));
+      }
+      const body = rowPatient(patch);
+      if (Object.keys(body).length) {
+        rest('patients?id=eq.' + id, { method: 'PATCH', body, prefer: 'return=minimal', what: 'Пациент' }).catch(fail);
+      }
+    } else {
+      lsWrite(K.patients, cache.patients.map(x => x.id === id ? next : x));
+    }
+
+    cache.patients = cache.patients.map(x => x.id === id ? next : x);
+    return next;
+  }
+
+  /* ---------------- фото ---------------- */
   function readImageFile(file, maxWidth) {
     const limit = maxWidth || 1200;
     return new Promise((resolve, reject) => {
@@ -208,15 +620,14 @@ const AKTISH = (() => {
       reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
       reader.onload = () => {
         const img = new Image();
-        img.onerror = () => resolve(reader.result); // не картинка — отдаём как есть
+        img.onerror = () => resolve(reader.result);
         img.onload = () => {
           try {
             const scale = Math.min(1, limit / img.width);
-            const w = Math.round(img.width * scale);
-            const h = Math.round(img.height * scale);
             const canvas = document.createElement('canvas');
-            canvas.width = w; canvas.height = h;
-            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
             resolve(canvas.toDataURL('image/jpeg', 0.82));
           } catch (e) { resolve(reader.result); }
         };
@@ -226,7 +637,56 @@ const AKTISH = (() => {
     });
   }
 
+  function compressImage(file, maxWidth) {
+    const limit = maxWidth || 1600;
+    const canCanvas = typeof HTMLCanvasElement !== 'undefined'
+      && HTMLCanvasElement.prototype && typeof HTMLCanvasElement.prototype.toBlob === 'function';
+
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || !canCanvas) {
+      return Promise.resolve(file);   // нечем сжимать — отправим оригинал
+    }
+
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Не удалось прочитать файл')); };
+      img.onload = () => {
+        const scale = Math.min(1, limit / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(url);
+          blob ? resolve(blob) : reject(new Error('Не удалось сжать фото'));
+        }, 'image/jpeg', 0.85);
+      };
+      img.src = url;
+    });
+  }
+
+  /* Возвращает ссылку на фото: в облаке — публичный URL Storage, локально — dataURL */
+  async function uploadPhoto(file, folder) {
+    if (!CLOUD) return readImageFile(file, 1200);
+    const blob = await compressImage(file, 1600);
+    const name = (folder || 'works') + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '.jpg';
+    const token = (session && session.access_token) || KEY_CLEAN;
+    const res = await fetch(API + '/storage/v1/object/photos/' + name, {
+      method: 'POST',
+      headers: {
+        apikey: KEY_CLEAN,
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'image/jpeg',
+        'x-upsert': 'true'
+      },
+      body: blob
+    });
+    if (!res.ok) throw new Error('Загрузка фото: ' + res.status + ' ' + (await res.text()).slice(0, 160));
+    return API + '/storage/v1/object/public/photos/' + name;
+  }
+
   function storageUsage() {
+    if (CLOUD) return 0;
     let bytes = 0;
     try {
       for (const k in localStorage) {
@@ -238,80 +698,50 @@ const AKTISH = (() => {
     return bytes;
   }
 
-  /* --- демо-данные --- */
-  function seed() {
-    if (!Array.isArray(read(KEY_DOCTORS, null))) saveDoctors(DEFAULT_DOCTORS.map(d => Object.assign({ active: true, deleted: false }, d)));
-    if (!Array.isArray(read(KEY_WORKS, null))) {
-      const now = Date.now();
-      saveWorks(DEFAULT_WORKS.map((w, i) => Object.assign(
-        { active: true, createdAt: new Date(now - i * 60000).toISOString() }, w
-      )));
-    }
-
-    if (read(KEY_SEED, false)) return;
-    const doctors = getDoctors();
-
-    const patients = [
-      {
-        id: 'p_demo1', name: 'Айгуль Керимова', phone: '+996 555 120 340', birth: '1992-04-18',
-        doctor: (doctors[1] || doctors[0] || {}).id, allergy: 'Лидокаин', notes: 'Боится бормашины, нужна седация.',
-        createdAt: new Date().toISOString(),
-        visits: [
-          { id: 'v1', date: addDaysISO(-40), doctor: (doctors[1] || doctors[0] || {}).id, tooth: '36', complaint: 'Боль при накусывании', diagnosis: 'Хронический пульпит', treatment: 'Пломбирование каналов, 2 визита', sum: '4 200 сом' },
-          { id: 'v2', date: addDaysISO(-5), doctor: (doctors[0] || {}).id, tooth: '—', complaint: 'Профосмотр', diagnosis: 'Здоров', treatment: 'Чистка Air Flow, рекомендации', sum: '2 500 сом' }
-        ]
-      },
-      {
-        id: 'p_demo2', name: 'Данияр Асанов', phone: '+996 700 884 512', birth: '1985-11-02',
-        doctor: (doctors[2] || doctors[0] || {}).id, allergy: 'нет', notes: 'Имплантация 46 зуба, 2 этап через 3 месяца.',
-        createdAt: new Date().toISOString(),
-        visits: [
-          { id: 'v3', date: addDaysISO(-70), doctor: (doctors[2] || doctors[0] || {}).id, tooth: '46', complaint: 'Отсутствует зуб', diagnosis: 'Дефект зубного ряда', treatment: 'Установлен имплант Osstem 4.5×10', sum: '32 000 сом' }
-        ]
-      },
-      {
-        id: 'p_demo3', name: 'Айжан Маматова (ребёнок)', phone: '+996 559 442 118', birth: '2018-06-21',
-        doctor: (doctors[3] || doctors[0] || {}).id, allergy: 'нет', notes: 'Первый визит прошёл спокойно, приходит с мамой.',
-        createdAt: new Date().toISOString(),
-        visits: [
-          { id: 'v4', date: addDaysISO(-15), doctor: (doctors[3] || doctors[0] || {}).id, tooth: '75', complaint: 'Кариозное пятно', diagnosis: 'Кариес в стадии пятна', treatment: 'Серебрение, фторирование', sum: '1 500 сом' }
-        ]
-      }
-    ];
-
-    const d0 = (doctors[0] || {}).id, d1 = (doctors[1] || doctors[0] || {}).id,
-          d2 = (doctors[2] || doctors[0] || {}).id, d3 = (doctors[3] || doctors[0] || {}).id;
-
-    const appointments = [
-      { id: 'ap_demo1', name: 'Айгуль Керимова', phone: '+996 555 120 340', doctor: d1, service: 'Лечение кариеса', date: todayISO(), time: '10:00', comment: 'Продолжение лечения 36 зуба', status: 'confirmed', source: 'cabinet', createdAt: new Date().toISOString() },
-      { id: 'ap_demo2', name: 'Нурлан Сыдыков', phone: '+996 772 330 190', doctor: d0, service: 'Имплантация', date: todayISO(), time: '13:00', comment: 'Консультация по импланту', status: 'new', source: 'site', createdAt: new Date().toISOString() },
-      { id: 'ap_demo3', name: 'Гульнара О.', phone: '+996 500 771 224', doctor: d0, service: 'Брекеты и элайнеры', date: todayISO(), time: '16:00', comment: 'Хочет узнать стоимость', status: 'confirmed', source: 'site', createdAt: new Date().toISOString() },
-      { id: 'ap_demo4', name: 'Эрмек Токтогулов', phone: '+996 707 208 663', doctor: d2, service: 'Болит зуб — срочно', date: addDaysISO(1), time: '11:00', comment: 'Опухла щека слева', status: 'new', source: 'site', createdAt: new Date().toISOString() },
-      { id: 'ap_demo5', name: 'Айжан Маматова (ребёнок)', phone: '+996 559 442 118', doctor: d3, service: 'Детский приём', date: addDaysISO(2), time: '15:00', comment: 'Плановый осмотр', status: 'confirmed', source: 'cabinet', createdAt: new Date().toISOString() }
-    ];
-
-    if (!read(KEY_PATIENTS, []).length) savePatients(patients);
-    if (!read(KEY_APPTS, []).length) saveAppointments(appointments);
-    write(KEY_SEED, true);
-  }
-
-  const api = {
-    CATEGORIES, SERVICES, CLINIC,
+  return {
+    /* режим */
+    get isCloud() { return CLOUD; },
+    get mode() { return CLOUD ? 'cloud' : 'local'; },
+    get version() { return VERSION; },
+    get configReason() { return CONFIG_REASON; },
+    diagnose: () => ({
+      mode: CLOUD ? 'cloud' : 'local',
+      version: VERSION,
+      url: URL_CLEAN || '(пусто)',
+      keyLength: KEY_CLEAN.length,
+      reason: CONFIG_REASON || 'подключено',
+      hint: CLOUD
+        ? 'Данные идут из Supabase. Если списки пустые — проверьте, выполнен ли 001_init.sql.'
+        : 'Впишите url и anonKey в js/config.js и задеплойте заново.'
+    }),
+    init, refresh, seed,
+    /* справочники и настройки */
+    get CATEGORIES() { return CATEGORIES; },
+    get SERVICES() { return SERVICES; },
+    get CLINIC() { return settings(); },
+    getServices,
     /* врачи */
+    get DOCTORS() { return publicDoctors(); },
     getDoctors, publicDoctors, getDoctor, doctorById, doctorName,
     addDoctor, updateDoctor, deleteDoctor, restoreDoctor,
     /* работы */
     getWorks, addWork, updateWork, deleteWork,
-    /* записи и пациенты */
+    /* записи */
     getAppointments, addAppointment, updateAppointment, removeAppointment,
-    getPatients, getPatient, addPatient, updatePatient, savePatients,
-    /* утилиты */
-    todayISO, addDaysISO, formatDate, humanDay,
-    normalizePhone, uid, seed, readImageFile, storageUsage
+    /* пациенты */
+    getPatients, getPatient, addPatient, updatePatient,
+    /* авторизация */
+    login, logout, refreshSession,
+    get me() { return me; },
+    get isAuthed() { return !!me; },
+    isAdmin: () => !!(me && me.role === 'admin'),
+    currentDoctor: () => (me && me.doctor) ? me.doctor : null,
+    /* фото и утилиты */
+    uploadPhoto, readImageFile, compressImage, storageUsage,
+    todayISO, addDaysISO, formatDate, humanDay, normalizePhone, uid,
+    setErrorHandler: (fn) => { if (typeof fn === 'function') onError = fn; }
   };
-
-  /* совместимость: AKTISH.DOCTORS всегда отдаёт врачей на сайте */
-  Object.defineProperty(api, 'DOCTORS', { get: () => publicDoctors(), enumerable: true });
-
-  return api;
 })();
+
+/* доступ из консоли браузера для отладки */
+window.AKTISH = AKTISH;

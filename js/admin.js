@@ -1,6 +1,5 @@
 /* Implantatas — админ-панель: врачи и галерея работ */
 (function () {
-  AKTISH.seed();
 
   const ADMIN_PIN = '9999';
   const SESSION_KEY = 'aktish_admin_session_v1';
@@ -27,23 +26,67 @@
   }
 
   /* ---------- вход ---------- */
-  $('#loginForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const pin = $('#loginPin').value.trim();
-    if (pin !== ADMIN_PIN) {
-      $('#loginError').style.display = 'block';
-      $('#loginPin').value = '';
-      $('#loginPin').focus();
-      return;
-    }
-    try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (err) {}
-    enterApp();
-  });
+  function setupLogin() {
+    const cloud = AKTISH.isCloud;
+    const emailField = $('#emailField');
+    const pinLabel = $('#pinLabel');
+    const hint = $('#loginHint');
+    const pin = $('#loginPin');
+    const err = $('#loginError');
 
-  $('#logoutBtn').addEventListener('click', () => {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
-    location.href = 'index.html';
-  });
+    if (cloud) {
+      if (emailField) emailField.hidden = false;
+      if (pinLabel) pinLabel.textContent = 'Пароль';
+      if (hint) hint.textContent = 'Вход по почте и паролю администратора клиники.';
+      pin.removeAttribute('maxlength');
+      pin.setAttribute('type', 'password');
+      pin.setAttribute('placeholder', '••••••••');
+    } else if (hint) {
+      hint.innerHTML = 'Демо-режим: вход по PIN (9999). ' +
+        '<b style="color:#c2410c">Supabase не подключён</b> — ' + esc(AKTISH.configReason) + '.';
+    }
+
+    $('#loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.style.display = 'none';
+
+      if (cloud) {
+        const email = (($('#loginEmail') || {}).value || '').trim();
+        const password = pin.value;
+        if (!email || !password) { err.textContent = 'Заполните почту и пароль'; err.style.display = 'block'; return; }
+        try {
+          await AKTISH.login(email, password);
+          if (!AKTISH.isAdmin()) {
+            err.textContent = 'У этого аккаунта нет прав администратора';
+            err.style.display = 'block';
+            AKTISH.logout();
+            return;
+          }
+          enterApp();
+        } catch (ex) {
+          err.textContent = ex.message || 'Не удалось войти';
+          err.style.display = 'block';
+          pin.value = '';
+        }
+        return;
+      }
+
+      if (pin.value.trim() !== ADMIN_PIN) {
+        err.style.display = 'block';
+        pin.value = '';
+        pin.focus();
+        return;
+      }
+      try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (er) {}
+      enterApp();
+    });
+
+    $('#logoutBtn').addEventListener('click', () => {
+      try { AKTISH.logout(); } catch (er) {}
+      try { sessionStorage.removeItem(SESSION_KEY); } catch (er) {}
+      location.href = 'index.html';
+    });
+  }
 
   function enterApp() {
     $('#authScreen').hidden = true;
@@ -68,12 +111,19 @@
   }
 
   function storageBlock() {
+    if (AKTISH.isCloud) {
+      return `
+        <div class="storage">
+          Режим: <b>Supabase</b>. Фото уходят в Storage, данные — в базу.
+          Изменения видны всем посетителям сразу после сохранения.
+        </div>`;
+    }
     const kb = Math.round(AKTISH.storageUsage() / 1024);
     const percent = Math.min(100, Math.round((kb / 5120) * 100));
     return `
       <div class="storage">
-        Занято в браузере: <b>${kb} КБ</b> из ~5 МБ (${percent}%).
-        Фото сжимаются до 1200 px перед сохранением.
+        Демо-режим: данные только в этом браузере. Занято <b>${kb} КБ</b> из ~5 МБ (${percent}%).
+        Чтобы правки видели все — подключите Supabase в <b>js/config.js</b>.
         <div class="storage-bar"><i style="width:${Math.max(percent, 1)}%"></i></div>
       </div>`;
   }
@@ -178,7 +228,7 @@
     const box = $('#uploadBox-' + id);
     const input = $('#file-' + id);
     const preview = $('#preview-' + id);
-    const url = $('#url-' + id);
+    const urlInput = $('#url-' + id);
     if (!box || !input) return;
 
     state.pendingImage = state.pendingImage || (preview && !preview.hidden ? preview.querySelector('img').getAttribute('src') : '');
@@ -197,23 +247,29 @@
       if (input.files && input.files[0]) handleFile(input.files[0]);
     });
 
-    function handleFile(file) {
+    async function handleFile(file) {
       if (!/^image\//.test(file.type)) { toast('Это не изображение'); return; }
-      AKTISH.readImageFile(file, 1200).then((dataUrl) => {
-        state.pendingImage = dataUrl;
+      const folder = (state.editing && state.editing.type === 'doctor') ? 'doctors' : 'works';
+      try {
+        toast(AKTISH.isCloud ? 'Загружаю фото…' : 'Обрабатываю фото…');
+        const link = await AKTISH.uploadPhoto(file, folder);
+        state.pendingImage = link;
         preview.hidden = false;
-        preview.querySelector('img').src = dataUrl;
-        if (url) url.value = '';
-        toast('Фото загружено');
-      }).catch(() => toast('Не удалось прочитать файл'));
+        preview.querySelector('img').src = link;
+        if (urlInput) urlInput.value = AKTISH.isCloud ? link : '';
+        toast('Фото готово');
+      } catch (err) {
+        console.error(err);
+        toast('Не удалось загрузить фото');
+      }
     }
 
-    if (url) {
-      url.addEventListener('input', () => {
-        if (url.value.trim()) {
-          state.pendingImage = url.value.trim();
+    if (urlInput) {
+      urlInput.addEventListener('input', () => {
+        if (urlInput.value.trim()) {
+          state.pendingImage = urlInput.value.trim();
           preview.hidden = false;
-          preview.querySelector('img').src = url.value.trim();
+          preview.querySelector('img').src = urlInput.value.trim();
         }
       });
     }
@@ -387,7 +443,17 @@
   window.addEventListener('hashchange', route);
 
   /* ---------- старт ---------- */
-  let authed = false;
-  try { authed = sessionStorage.getItem(SESSION_KEY) === '1'; } catch (e) {}
-  if (authed) enterApp();
+  (async function boot() {
+    try { await AKTISH.init(); } catch (e) { console.error(e); }
+    setupLogin();
+
+    if (AKTISH.isCloud) {
+      if (AKTISH.isAuthed && AKTISH.isAdmin()) enterApp();
+      return;
+    }
+
+    let authed = false;
+    try { authed = sessionStorage.getItem(SESSION_KEY) === '1'; } catch (e) {}
+    if (authed) enterApp();
+  })();
 })();

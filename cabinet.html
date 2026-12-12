@@ -23,15 +23,19 @@
       <span>Implantatas<small>кабинет врача</small></span>
     </a>
 
-    <div class="pin-hint">Демо-доступ: выберите врача, PIN — <b>1111</b></div>
+    <div class="pin-hint" id="loginHint">Демо-режим: выберите врача, PIN — <b>1111</b></div>
 
     <form id="loginForm">
-      <div class="field">
+      <div class="field" id="doctorField">
         <label for="loginDoctor">Врач</label>
         <select id="loginDoctor"></select>
       </div>
+      <div class="field" id="emailField" hidden>
+        <label for="loginEmail">Почта</label>
+        <input id="loginEmail" type="email" placeholder="doctor@clinic.kg" autocomplete="username">
+      </div>
       <div class="field">
-        <label for="loginPin">PIN-код</label>
+        <label for="loginPin" id="pinLabel">PIN-код</label>
         <input id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="current-password">
       </div>
       <button class="btn btn--primary btn--block" type="submit">Войти в кабинет</button>
@@ -82,7 +86,8 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/store.js"></script>
-<script src="js/cabinet.js"></script>
+<script src="js/config.js?v=3"></script>
+<script src="js/store.js?v=3"></script>
+<script src="js/cabinet.js?v=3"></script>
 </body>
 </html>

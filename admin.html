@@ -23,11 +23,15 @@
       <span>Implantatas<small>админ-панель</small></span>
     </a>
 
-    <div class="pin-hint">Демо-доступ администратора: PIN — <b>9999</b></div>
+    <div class="pin-hint" id="loginHint">Демо-режим администратора: PIN — <b>9999</b></div>
 
     <form id="loginForm">
+      <div class="field" id="emailField" hidden>
+        <label for="loginEmail">Почта</label>
+        <input id="loginEmail" type="email" placeholder="admin@clinic.kg" autocomplete="username">
+      </div>
       <div class="field">
-        <label for="loginPin">PIN-код</label>
+        <label for="loginPin" id="pinLabel">PIN-код</label>
         <input id="loginPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="current-password">
       </div>
       <button class="btn btn--primary btn--block" type="submit">Войти</button>
@@ -86,7 +90,8 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/store.js"></script>
-<script src="js/admin.js"></script>
+<script src="js/config.js?v=3"></script>
+<script src="js/store.js?v=3"></script>
+<script src="js/admin.js?v=3"></script>
 </body>
 </html>

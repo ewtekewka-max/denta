@@ -1,6 +1,5 @@
 /* Implantatas — кабинет врача */
 (function () {
-  AKTISH.seed();
 
   const SESSION_KEY = 'aktish_session_v1';
   const state = {
@@ -42,24 +41,70 @@
   }
 
   function initLogin() {
+    const cloud = AKTISH.isCloud;
+    const doctorField = $('#doctorField');
+    const emailField = $('#emailField');
+    const pinLabel = $('#pinLabel');
+    const hint = $('#loginHint');
     const select = $('#loginDoctor');
-    const doctors = AKTISH.publicDoctors();
-    select.innerHTML = doctors.map(d => `<option value="${esc(d.id)}">${esc(d.name)} — ${esc(d.role || 'врач')}</option>`).join('');
-    if (!doctors.length) {
-      select.innerHTML = '<option value="">Нет доступных врачей</option>';
+    const pin = $('#loginPin');
+    const err = $('#loginError');
+
+    if (cloud) {
+      if (doctorField) doctorField.hidden = true;
+      if (emailField) emailField.hidden = false;
+      if (pinLabel) pinLabel.textContent = 'Пароль';
+      if (hint) hint.textContent = 'Вход по почте и паролю, которые выдал администратор клиники.';
+      pin.removeAttribute('maxlength');
+      pin.setAttribute('type', 'password');
+      pin.setAttribute('placeholder', '••••••••');
+    } else {
+      const doctors = AKTISH.publicDoctors();
+      select.innerHTML = doctors.length
+        ? doctors.map(d => `<option value="${esc(d.id)}">${esc(d.name)} — ${esc(d.role || 'врач')}</option>`).join('')
+        : '<option value="">Нет доступных врачей</option>';
+      if (hint) hint.innerHTML = 'Демо-режим: вход по PIN (1111). ' +
+        '<b style="color:#c2410c">Supabase не подключён</b> — ' + esc(AKTISH.configReason) + '.';
     }
-    $('#loginForm').addEventListener('submit', (e) => {
+
+    $('#loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const id = select.value;
-      const pin = $('#loginPin').value.trim();
-      const doc = doctors.find(d => d.id === id);
-      if (!doc || pin !== (doc.pin || '1111')) {
-        $('#loginError').style.display = 'block';
-        $('#loginPin').value = '';
-        $('#loginPin').focus();
+      err.style.display = 'none';
+
+      if (cloud) {
+        const email = (($('#loginEmail') || {}).value || '').trim();
+        const password = pin.value;
+        if (!email || !password) {
+          err.textContent = 'Заполните почту и пароль';
+          err.style.display = 'block';
+          return;
+        }
+        try {
+          await AKTISH.login(email, password);
+          const doc = AKTISH.currentDoctor();
+          if (!doc) {
+            err.textContent = 'Аккаунт не привязан к врачу. Обратитесь к администратору.';
+            err.style.display = 'block';
+            return;
+          }
+          state.doctor = doc;
+          enterApp();
+        } catch (ex) {
+          err.textContent = ex.message || 'Не удалось войти';
+          err.style.display = 'block';
+          pin.value = '';
+          pin.focus();
+        }
         return;
       }
-      $('#loginError').style.display = 'none';
+
+      const doc = AKTISH.publicDoctors().find(d => d.id === select.value);
+      if (!doc || pin.value.trim() !== (doc.pin || '1111')) {
+        err.style.display = 'block';
+        pin.value = '';
+        pin.focus();
+        return;
+      }
       state.doctor = doc;
       writeSession({ id: doc.id });
       enterApp();
@@ -77,6 +122,7 @@
   }
 
   function logout() {
+    try { AKTISH.logout(); } catch (e) {}
     try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
     location.href = 'index.html';
   }
@@ -635,21 +681,38 @@
   });
 
   /* ---------------- старт ---------------- */
-  initLogin();
-  $('#logoutBtn').addEventListener('click', logout);
-  $('#notifBtn').addEventListener('click', () => {
-    if (state.route === 'overview') {
-      const panel = document.querySelector('.panel');
-      if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else {
-      location.hash = '#/overview';
+  (async function boot() {
+    try {
+      await AKTISH.init();
+    } catch (e) {
+      console.error(e);
     }
-  });
-  window.addEventListener('hashchange', routeFromHash);
 
-  const session = readSession();
-  if (session && AKTISH.getDoctor(session.id) && !AKTISH.getDoctor(session.id).deleted && AKTISH.getDoctor(session.id).active !== false) {
-    state.doctor = AKTISH.getDoctor(session.id);
-    enterApp();
-  }
+    initLogin();
+    $('#logoutBtn').addEventListener('click', logout);
+    $('#notifBtn').addEventListener('click', () => {
+      if (state.route === 'overview') {
+        const panel = document.querySelector('.panel');
+        if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        location.hash = '#/overview';
+      }
+    });
+    window.addEventListener('hashchange', routeFromHash);
+
+    if (AKTISH.isCloud) {
+      if (AKTISH.isAuthed) {
+        const doc = AKTISH.currentDoctor();
+        if (doc) { state.doctor = doc; enterApp(); }
+      }
+      return;
+    }
+
+    const saved = readSession();
+    const doc = saved && AKTISH.getDoctor(saved.id);
+    if (doc && !doc.deleted && doc.active !== false) {
+      state.doctor = doc;
+      enterApp();
+    }
+  })();
 })();
