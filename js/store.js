@@ -19,17 +19,34 @@ const AKTISH = (() => {
     return String(v == null ? '' : v).trim().replace(/^['"]+|['"]+$/g, '').trim();
   }
 
+  /* Секретный ключ Supabase обходит все правила доступа — в браузер его нельзя.
+     Ловим и отказываемся работать, чтобы утечка не превратилась в дыру. */
+  function isSecretKey(k) {
+    if (!k) return false;
+    if (/^sb_secret_/i.test(k)) return true;
+    if (/^eyJ/.test(k)) {
+      try {
+        const part = k.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(atob(part));
+        if (payload && payload.role === 'service_role') return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
   const RAW = window.SUPABASE || {};
   const URL_CLEAN = cleanUrl(RAW.url);
   const KEY_CLEAN = cleanKey(RAW.anonKey);
-  const CLOUD = !!(URL_CLEAN && KEY_CLEAN && KEY_CLEAN.length >= 20);
+  const SECRET_KEY = isSecretKey(KEY_CLEAN);
+  const CLOUD = !!(URL_CLEAN && KEY_CLEAN && KEY_CLEAN.length >= 20 && !SECRET_KEY);
   const API = CLOUD ? URL_CLEAN : '';
 
   /* Почему не облако — нужно для подсказки на экране входа */
   const CONFIG_REASON = CLOUD ? '' :
-    (!window.SUPABASE ? 'js/config.js не подключён (нет объекта window.SUPABASE)' :
-     !URL_CLEAN ? 'в js/config.js не заполнен url' :
-     !KEY_CLEAN ? 'в js/config.js не заполнен anonKey' :
+    (SECRET_KEY ? 'вставлен СЕКРЕТНЫЙ ключ (secret / service_role) — он обходит защиту; возьмите publishable' :
+     !window.SUPABASE ? 'js/config.js не подключён (нет объекта window.SUPABASE)' :
+     !URL_CLEAN ? 'в js/config.js не заполнен url (значение должно быть между кавычками)' :
+     !KEY_CLEAN ? 'в js/config.js не заполнен anonKey (значение должно быть между кавычками)' :
      'anonKey слишком короткий — похоже, скопирован частично');
 
   const K = {
@@ -121,6 +138,11 @@ const AKTISH = (() => {
     const d = new Date();
     return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   }
+  function addDaysISO(n, base) {
+    const d = base ? new Date(base + 'T00:00:00') : new Date();
+    d.setDate(d.getDate() + Number(n || 0));
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
   function addDaysISO(days) {
     const d = new Date(); d.setDate(d.getDate() + days);
     return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
@@ -163,6 +185,7 @@ const AKTISH = (() => {
   }
 
   const rest = (path, o) => http('/rest/v1/' + path, o);
+  const rpc = (fn, args) => http('/rest/v1/rpc/' + fn, { method: 'POST', body: args || {}, what: 'RPC ' + fn });
   function fail(err) {
     console.error(err);
     onError('Не удалось сохранить на сервере. Проверьте интернет и права доступа.');
@@ -172,7 +195,12 @@ const AKTISH = (() => {
   const mapDoctor = (r) => ({
     id: r.id, name: r.name || '', role: r.role || '', desc: r.description || '',
     photo: r.photo_url || '', active: r.is_active !== false,
-    sort: r.sort_order || 0, createdAt: r.created_at
+    sort: r.sort_order || 0, createdAt: r.created_at,
+    workStart: (r.work_start || '09:00').slice(0, 5),
+    workEnd: (r.work_end || '19:00').slice(0, 5),
+    lunchStart: r.lunch_start ? String(r.lunch_start).slice(0, 5) : '',
+    lunchEnd: r.lunch_end ? String(r.lunch_end).slice(0, 5) : '',
+    slotStep: r.slot_step || 30
   });
   const mapWork = (r) => ({
     id: r.id, title: r.title || '', category: r.category || '', desc: r.description || '',
@@ -181,7 +209,8 @@ const AKTISH = (() => {
   });
   const mapService = (r) => ({
     id: r.id, name: r.name || '', note: r.note || '',
-    from: r.price_from, to: r.price_to, sort: r.sort_order || 0, active: r.is_active !== false
+    from: r.price_from, to: r.price_to, sort: r.sort_order || 0, active: r.is_active !== false,
+    duration: r.duration_min || 60
   });
   const mapVisit = (r) => ({
     id: r.id, date: r.visit_date, doctor: r.doctor_id, tooth: r.tooth || '',
@@ -197,7 +226,8 @@ const AKTISH = (() => {
   const mapAppt = (r) => ({
     id: r.id, name: r.name || '', phone: r.phone || '', doctor: r.doctor_id,
     service: r.service || '', date: r.date, time: r.time, comment: r.comment || '',
-    status: r.status || 'new', source: r.source || 'site', createdAt: r.created_at
+    status: r.status || 'new', source: r.source || 'site', createdAt: r.created_at,
+    token: r.public_token || '', duration: r.duration_min || 60, patientId: r.patient_id || null
   });
   const mapSettings = (r) => ({
     name: r.name || DEFAULT_SETTINGS.name,
@@ -244,6 +274,7 @@ const AKTISH = (() => {
     ]);
     cache.appointments = (appts || []).map(mapAppt);
     cache.patients = (pats || []).map(mapPatient);
+    try { await loadBlocks(); } catch (e) { cache.blocks = []; }
   }
 
   /* ---------------- авторизация ---------------- */
@@ -333,6 +364,13 @@ const AKTISH = (() => {
 
   /* ---------------- запуск ---------------- */
   async function init() {
+    if (SECRET_KEY) {
+      console.error(
+        '[Implantatas] ОПАСНО: в js/config.js лежит секретный ключ Supabase. ' +
+        'Он отдаётся всем посетителям и обходит правила доступа к данным. ' +
+        'Отзовите его в Supabase → Project Settings → API и вставьте публичный (publishable / anon).'
+      );
+    }
     if (!CLOUD) {
       console.warn(
         '[Implantatas] Демо-режим: Supabase не подключён — ' + CONFIG_REASON + '. ' +
@@ -411,6 +449,7 @@ const AKTISH = (() => {
       { id: 'ap_demo5', name: 'Айжан Маматова (ребёнок)', phone: '+996 559 442 118', doctor: dId(3), service: 'Детский приём', date: addDaysISO(2), time: '15:00', comment: 'Плановый осмотр', status: 'confirmed', source: 'cabinet' }
     ];
 
+    appointments.forEach(a => { if (!a.token) a.token = 'demo-' + a.id; });
     if (!lsRead(K.patients, []).length) lsWrite(K.patients, patients);
     if (!lsRead(K.appts, []).length) lsWrite(K.appts, appointments);
     lsWrite(K.seeded, true);
@@ -446,6 +485,11 @@ const AKTISH = (() => {
     if ('photo' in p) r.photo_url = p.photo;
     if ('active' in p) r.is_active = p.active;
     if ('sort' in p) r.sort_order = p.sort;
+    if ('workStart' in p) r.work_start = p.workStart || '09:00';
+    if ('workEnd' in p) r.work_end = p.workEnd || '19:00';
+    if ('lunchStart' in p) r.lunch_start = p.lunchStart || null;
+    if ('lunchEnd' in p) r.lunch_end = p.lunchEnd || null;
+    if ('slotStep' in p) r.slot_step = Number(p.slotStep) || 30;
     return r;
   };
   const rowWork = (p) => {
@@ -547,18 +591,34 @@ const AKTISH = (() => {
   }
 
   /* ----- записи ----- */
-  function addAppointment(data) {
+  async function addAppointment(data) {
     const appt = Object.assign({
-      id: uid(), status: 'new', source: 'site', createdAt: new Date().toISOString()
+      id: uid(), status: 'new', source: 'site',
+      createdAt: new Date().toISOString(), token: uid()
     }, data);
-    cache.appointments.push(appt);
-    if (CLOUD) {
-      const body = Object.assign(rowAppt(appt), { id: appt.id });
-      if (appt.consent) body.consent_at = new Date().toISOString();
-      rest('appointments', { method: 'POST', body, prefer: 'return=minimal', what: 'Заявка' }).catch(fail);
-    } else {
+
+    if (!CLOUD) {
+      cache.appointments.push(appt);
       lsWrite(K.appts, cache.appointments);
+      return appt;
     }
+
+    const body = Object.assign(rowAppt(appt), { id: appt.id });
+    if (appt.consent) body.consent_at = new Date().toISOString();
+    const svc = cache.services.find(x => x.name === appt.service);
+    if (svc && svc.duration) body.duration_min = svc.duration;
+
+    // return=representation нужен, чтобы получить public_token для ссылки пациента
+    const rows = await rest('appointments', {
+      method: 'POST', body, prefer: 'return=representation', what: 'Заявка'
+    });
+
+    const row = rows && rows[0];
+    if (row) {
+      appt.id = row.id || appt.id;
+      appt.token = row.public_token || appt.token;
+    }
+    cache.appointments.push(appt);
     return appt;
   }
   function updateAppointment(id, patch) {
@@ -685,6 +745,195 @@ const AKTISH = (() => {
     return API + '/storage/v1/object/public/photos/' + name;
   }
 
+  /* ---------------- время приёма ---------------- */
+
+  /* Слоты считает база: free_slots(врач, дата). В демо — локально. */
+  async function freeSlots(doctorId, isoDate) {
+    if (!CLOUD) return localFreeSlots(doctorId, isoDate);
+    if (!doctorId || !isoDate) return [];
+    try {
+      const rows = await rpc('free_slots', { p_doctor: doctorId, p_date: isoDate });
+      return (rows || []).map(r => String(r).slice(0, 5));
+    } catch (e) {
+      // миграция 002 не применена или база недоступна — показываем сетку по графику
+      console.warn('[Implantatas] free_slots недоступна, использую график врача:', e.message);
+      return localFreeSlots(doctorId, isoDate);
+    }
+  }
+
+  function toMin(hhmm) {
+    const [h, m] = String(hhmm || '0:0').split(':').map(Number);
+    return h * 60 + (m || 0);
+  }
+  function fromMin(min) {
+    return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+  }
+
+  function localFreeSlots(doctorId, isoDate) {
+    const d = getDoctor(doctorId) || {};
+    const step = d.slotStep || 30;
+    const start = toMin(d.workStart || '09:00');
+    const end = toMin(d.workEnd || '19:00');
+    const lunchS = d.lunchStart ? toMin(d.lunchStart) : null;
+    const lunchE = d.lunchEnd ? toMin(d.lunchEnd) : null;
+
+    const busy = cache.appointments
+      .filter(a => a.doctor === doctorId && a.date === isoDate && a.status !== 'cancel')
+      .map(a => [toMin(a.time), toMin(a.time) + (a.duration || 60)]);
+
+    (cache.blocks || [])
+      .filter(b => b.doctor === doctorId && b.date === isoDate)
+      .forEach(b => busy.push([toMin(b.start), toMin(b.end)]));
+
+    const now = new Date();
+    const isToday = isoDate === todayISO();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const out = [];
+
+    for (let t = start; t + step <= end; t += step) {
+      if (isToday && t <= nowMin) continue;
+      if (lunchS !== null && lunchE !== null && t < lunchE && t + step > lunchS) continue;
+      const clash = busy.some(([bs, be]) => t < be && t + step > bs);
+      if (!clash) out.push(fromMin(t));
+    }
+    return out;
+  }
+
+  async function busySlots(doctorId, isoDate) {
+    if (!CLOUD) {
+      return cache.appointments
+        .filter(a => a.doctor === doctorId && a.date === isoDate && a.status !== 'cancel')
+        .map(a => a.time);
+    }
+    try {
+      const rows = await rpc('doctor_busy', { p_doctor: doctorId, p_date: isoDate });
+      return (rows || []).map(r => String(r.s || r).slice(0, 5));
+    } catch (e) { return []; }
+  }
+
+  /* ---------------- блокировки графика ---------------- */
+  async function loadBlocks() {
+    if (!CLOUD || !session) { cache.blocks = cache.blocks || []; return; }
+    const rows = await rest('doctor_blocks?select=*&order=block_date');
+    cache.blocks = (rows || []).map(b => ({
+      id: b.id, doctor: b.doctor_id, date: b.block_date,
+      start: String(b.start_time).slice(0, 5), end: String(b.end_time).slice(0, 5),
+      reason: b.reason || ''
+    }));
+    return cache.blocks;
+  }
+
+  function addBlock(data) {
+    const b = Object.assign({ id: uid() }, data);
+    cache.blocks = cache.blocks || [];
+    cache.blocks.push(b);
+    if (CLOUD) {
+      rest('doctor_blocks', { method: 'POST', prefer: 'return=minimal', what: 'Блокировка', body: {
+        doctor_id: b.doctor, block_date: b.date,
+        start_time: b.start, end_time: b.end, reason: b.reason || null
+      }}).catch(fail);
+    }
+    return b;
+  }
+
+  function removeBlock(id) {
+    cache.blocks = (cache.blocks || []).filter(b => b.id !== id);
+    if (CLOUD) rest('doctor_blocks?id=eq.' + id, { method: 'DELETE', prefer: 'return=minimal' }).catch(fail);
+  }
+
+  /* ---------------- запись пациента по ссылке ---------------- */
+  async function appointmentByToken(token) {
+    if (!token) return null;
+    if (!CLOUD) {
+      const a = cache.appointments.find(x => x.token === token);
+      if (!a) return null;
+      return { id: a.id, date: a.date, time: a.time, status: a.status, service: a.service,
+               doctorName: doctorName(a.doctor), name: a.name, comment: a.comment, duration: a.duration || 60 };
+    }
+    const rows = await rpc('appointment_by_token', { p_token: token });
+    const r = rows && rows[0];
+    if (!r) return null;
+    return {
+      id: r.id, date: r.appt_date, time: r.appt_time, status: r.status,
+      service: r.service, doctorName: r.doctor_name, name: r.patient_name,
+      comment: r.comment, duration: r.duration_min || 60
+    };
+  }
+
+  async function cancelByToken(token) {
+    if (!CLOUD) {
+      const a = cache.appointments.find(x => x.token === token);
+      if (!a) return false;
+      a.status = 'cancel';
+      lsWrite(K.appts, cache.appointments);
+      return true;
+    }
+    return await rpc('cancel_appointment', { p_token: token });
+  }
+
+  async function rescheduleByToken(token, isoDate, hhmm) {
+    if (!CLOUD) {
+      const a = cache.appointments.find(x => x.token === token);
+      if (!a) return false;
+      a.date = isoDate; a.time = hhmm; a.status = 'new';
+      lsWrite(K.appts, cache.appts || cache.appointments);
+      return true;
+    }
+    return await rpc('reschedule_appointment', { p_token: token, p_date: isoDate, p_time: hhmm });
+  }
+
+  /* ---------------- подтверждение номера ---------------- */
+
+  const digitsOf = (v) => String(v || '').replace(/\D/g, '');
+  const tail9 = (v) => digitsOf(v).slice(-9);
+
+  async function startVerification(phone) {
+    if (!CLOUD) {
+      // демо: номер считается подтверждённым сразу
+      return 'VERIFIED';
+    }
+    return await rpc('start_verification', { p_phone: String(phone || '') });
+  }
+
+  async function checkVerification(code) {
+    if (!CLOUD) return [{ status: 'verified', phone: String(code || '') }];
+    const rows = await rpc('check_verification', { p_code: String(code || '') });
+    return rows || [{ status: 'expired', phone: '' }];
+  }
+
+  async function bookingQuota(phone) {
+    if (!CLOUD) {
+      const n = cache.appointments.filter(a =>
+        tail9(a.phone) === tail9(phone) &&
+        a.status !== 'cancel' &&
+        a.date >= todayISO()
+      ).length;
+      return [{ active: n, allowed: 2, can_book: n < 2 }];
+    }
+    const rows = await rpc('booking_quota', { p_phone: String(phone || '') });
+    return rows && rows[0] ? rows : [{ active: 0, allowed: 2, can_book: true }];
+  }
+
+  /* привязка чата сотрудника к уведомлениям */
+  async function tgLink() {
+    const code = 'S' + Math.random().toString(36).slice(2, 9).toUpperCase();
+    if (!CLOUD) return code;
+    await rest('staff_tg_links', {
+      method: 'POST', prefer: 'return=minimal', what: 'Привязка Telegram',
+      body: { code, staff_user: session && session.user && session.user.id }
+    });
+    return code;
+  }
+
+  async function myStaff() {
+    if (!CLOUD || !session) return null;
+    try {
+      const rows = await rest('staff?select=telegram_chat_id,notify_new,notify_day,notify_hour&user_id=eq.' +
+        (session.user && session.user.id));
+      return rows && rows[0] ? rows[0] : null;
+    } catch (e) { return null; }
+  }
+
   function storageUsage() {
     if (CLOUD) return 0;
     let bytes = 0;
@@ -710,6 +959,7 @@ const AKTISH = (() => {
       url: URL_CLEAN || '(пусто)',
       keyLength: KEY_CLEAN.length,
       reason: CONFIG_REASON || 'подключено',
+      secretKeyDetected: SECRET_KEY,
       hint: CLOUD
         ? 'Данные идут из Supabase. Если списки пустые — проверьте, выполнен ли 001_init.sql.'
         : 'Впишите url и anonKey в js/config.js и задеплойте заново.'
@@ -736,8 +986,16 @@ const AKTISH = (() => {
     get isAuthed() { return !!me; },
     isAdmin: () => !!(me && me.role === 'admin'),
     currentDoctor: () => (me && me.doctor) ? me.doctor : null,
+    /* время и слоты */
+    freeSlots, busySlots, loadBlocks, addBlock, removeBlock,
+    get BLOCKS() { return (cache.blocks || []).slice(); },
+    /* самообслуживание пациента */
+    appointmentByToken, cancelByToken, rescheduleByToken,
+    /* подтверждение номера и уведомления */
+    startVerification, checkVerification, bookingQuota, tgLink, myStaff,
     /* фото и утилиты */
     uploadPhoto, readImageFile, compressImage, storageUsage,
+    toMin, fromMin,
     todayISO, addDaysISO, formatDate, humanDay, normalizePhone, uid,
     setErrorHandler: (fn) => { if (typeof fn === 'function') onError = fn; }
   };

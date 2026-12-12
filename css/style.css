@@ -1,4 +1,7 @@
 /* Implantatas — имплантология и стоматология. Базовые стили */
+
+/* атрибут hidden должен побеждать любые display из наших классов */
+[hidden]{display:none!important}
 :root{
   --ink:#0f2420;
   --muted:#5b736f;

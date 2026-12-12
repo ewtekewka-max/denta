@@ -352,10 +352,7 @@
         <div class="field">
           <label for="bkTime">Время</label>
           <select id="bkTime" name="time">
-            <option>09:00</option><option>10:00</option><option>11:00</option>
-            <option>12:00</option><option>13:00</option><option>14:00</option>
-            <option>15:00</option><option>16:00</option><option>17:00</option>
-            <option>18:00</option>
+            <option value="">Выберите дату и врача</option>
           </select>
         </div>
       </div>
@@ -363,14 +360,31 @@
         <label for="bkComment">Комментарий (необязательно)</label>
         <textarea id="bkComment" name="comment" placeholder="Например: болит нижний зуб справа третий день"></textarea>
       </div>
+      <div class="form-error" id="bookingError" style="display:none;color:#c2453d;font-size:.88rem;margin-bottom:10px"></div>
       <button class="btn btn--primary btn--block" type="submit">Отправить заявку</button>
       <p class="form-note">Нажимая кнопку, вы соглашаетесь на обработку персональных данных для записи на приём.</p>
     </form>
+
+    <div id="verifyPanel" style="display:none;text-align:center;padding:8px 0 4px">
+      <h3 style="margin:0 0 8px">Подтвердите номер</h3>
+      <p class="muted small" style="margin:0 0 16px">
+        Одно нажатие в Telegram — и запись подтверждена.<br>
+        Номер нужен, чтобы напомнить о приёме и не записывать дважды.
+      </p>
+      <a class="btn btn--primary btn--block" id="verifyLink" href="#" target="_blank" rel="noopener">
+        Открыть Telegram
+      </a>
+      <p id="verifyStatus" class="small" style="margin:14px 0 0;color:#5b736f">Ждём подтверждения…</p>
+      <button class="btn btn--ghost btn--sm" id="verifyAgain" type="button" style="display:none;margin-top:10px">
+        Назад к форме
+      </button>
+    </div>
 
     <div class="success" id="bookingSuccess">
       <div class="success-mark">✓</div>
       <h3>Заявка отправлена</h3>
       <p class="muted small" style="margin-top:8px">Мы получили её и перезвоним в течение 15 минут в рабочее время. Заявка уже видна врачу в кабинете.</p>
+      <div id="bookingLink" style="display:none;margin-top:14px;font-size:.9rem;padding:12px;border-radius:12px;background:#e6f4f0;color:#0a5f50"></div>
       <button class="btn btn--ghost btn--block" style="margin-top:18px" data-close-booking>Закрыть</button>
     </div>
   </div>

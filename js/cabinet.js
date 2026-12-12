@@ -215,6 +215,7 @@
     badge.hidden = newCount === 0;
 
     if (state.route === 'appointments') view.innerHTML = renderAppointments();
+    else if (state.route === 'schedule') view.innerHTML = renderSchedule();
     else if (state.route === 'patients') view.innerHTML = renderPatients();
     else if (state.route === 'patient') view.innerHTML = renderPatientCard(state.patientId);
     else view.innerHTML = renderOverview();
@@ -316,6 +317,96 @@
   }
 
   /* ----- записи ----- */
+  /* ---------------- график: кто когда занят ---------------- */
+
+  function renderSchedule() {
+    const date = state.scheduleDate || AKTISH.todayISO();
+    const doctors = AKTISH.getDoctors().filter(d => d.active !== false);
+    const me = AKTISH.me || {};
+    const myDoc = (state.doctor && state.doctor.id) || me.doctorId;
+
+    const belong = AKTISH.BLOCKS || [];
+    const appts = AKTISH.getAppointments().filter(a => a.date === date && a.status !== 'cancel');
+
+    const cards = doctors.map(d => {
+      const mine = d.id === myDoc;
+      const own = appts.filter(a => a.doctor === d.id).sort(byTime);
+      const blocks = belong.filter(b => b.doctor === d.id && b.date === date);
+
+      const rows = mine
+        // свой врач видит полностью: кто, что, во сколько
+        ? own.map(a => `
+            <div class="list-item" style="padding:6px 0">
+              <div class="time">${esc(a.time)}</div>
+              <div class="li-body"><b>${esc(a.name)}</b>
+                <span>${esc(a.service)}${a.comment ? ' · ' + esc(a.comment) : ''}</span></div>
+            </div>`).join('')
+        // чужие — только факт занятости
+        : own.map(a => `
+            <div class="list-item" style="padding:6px 0">
+              <div class="time">${esc(a.time)}</div>
+              <div class="li-body"><b>занято</b><span>приём</span></div>
+            </div>`).join('');
+
+      const blockRows = blocks.map(b => `
+        <div class="list-item" style="padding:6px 0;opacity:.85">
+          <div class="time">${esc(b.start)}</div>
+          <div class="li-body"><b>занято</b><span>${esc(b.reason || 'личное время')} до ${esc(b.end)}</span></div>
+        </div>`).join('');
+
+      return `
+        <div class="panel" style="margin-bottom:12px">
+          <div class="panel-head" style="margin-bottom:6px">
+            <h3>${esc(d.name)} ${mine ? '<span class="count">вы</span>' : ''}</h3>
+            <span class="count">${own.length + blocks.length} занято</span>
+          </div>
+          ${rows || blockRows
+            ? rows + blockRows
+            : '<p class="muted small" style="margin:6px 0">Свободен весь день</p>'}
+        </div>`;
+    }).join('');
+
+    const bot = (window.TELEGRAM || {}).bot || '';
+    const tgPanel = `
+      <section class="panel" style="margin-bottom:12px">
+        <div class="panel-head" style="margin-bottom:6px">
+          <h3>Уведомления в Telegram</h3>
+        </div>
+        ${state.tgCode
+          ? `<p class="small" style="margin:0 0 10px">
+               Откройте бота и нажмите «Старт» — чат привяжется сам:
+             </p>
+             <p style="margin:0 0 10px">
+               <a class="btn btn--primary btn--sm" target="_blank" rel="noopener"
+                  href="https://t.me/${esc(bot)}?start=${esc(state.tgCode)}">
+                 Открыть @${esc(bot)}
+               </a>
+             </p>
+             <p class="muted small" style="margin:0">Код: <b>${esc(state.tgCode)}</b></p>`
+          : `<p class="muted small" style="margin:0 0 10px">
+               Новая запись — сразу, затем за день и за час до приёма.
+             </p>
+             <button class="btn btn--primary btn--sm" data-action="tg-link">Подключить Telegram</button>`}
+      </section>`;
+
+    return `
+      ${tgPanel}
+      <section class="panel">
+        <div class="panel-head">
+          <h3>График на день</h3>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn--ghost btn--sm" data-action="sch-prev">‹</button>
+            <input type="date" id="schDate" value="${esc(date)}" style="padding:6px 10px;border:1px solid var(--line);border-radius:9px">
+            <button class="btn btn--ghost btn--sm" data-action="sch-next">›</button>
+          </div>
+        </div>
+        <p class="muted small" style="margin:0 0 14px">
+          Чужие приёмы показаны только как «занято» — без имён и диагнозов.
+        </p>
+        ${cards}
+      </section>`;
+  }
+
   function renderAppointments() {
     const list = myAppointments().slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const groups = {};
@@ -446,7 +537,7 @@
           <b>${AKTISH.formatDate(v.date)}${v.tooth && v.tooth !== '—' ? `<span class="tooth-tag">зуб ${esc(v.tooth)}</span>` : ''}</b>
           <div style="display:flex;gap:8px;align-items:center">
             <span class="date">${esc(AKTISH.doctorName(v.doctor))}</span>
-            <button class="btn btn--danger btn--sm" data-action="del-visit" data-id="${p.id}" data-visit="${v.id}">Удалить</button>
+            <span class="muted small" style="align-self:center">правку видно в журнале</span>
           </div>
         </div>
         <dl>
@@ -602,21 +693,38 @@
         if (wrap) wrap.hidden = !state.visitFormOpen;
         break;
       }
+      case 'tg-link': {
+        const btn = el;
+        btn.disabled = true;
+        btn.textContent = 'Готовлю код…';
+        AKTISH.tgLink().then(code => {
+          state.tgCode = code;
+          render();
+        }).catch(e => {
+          btn.disabled = false;
+          btn.textContent = 'Подключить Telegram';
+          toast('Не удалось создать код: ' + (e.message || ''));
+        });
+        break;
+      }
+      case 'sch-prev': state.scheduleDate = AKTISH.addDaysISO(-1, state.scheduleDate || AKTISH.todayISO()); render(); break;
+      case 'sch-next': state.scheduleDate = AKTISH.addDaysISO(1, state.scheduleDate || AKTISH.todayISO()); render(); break;
       case 'patient': location.hash = '#/patient/' + id; break;
       case 'goto-appointments': location.hash = '#/appointments'; break;
       case 'goto-appointments-new': state.apptFormOpen = true; location.hash = '#/appointments'; render(); break;
       case 'goto-patients-new': state.patientFormOpen = true; location.hash = '#/patients'; render(); break;
       case 'del-visit': {
-        if (!confirm('Удалить запись из истории?')) return;
-        const p = AKTISH.getPatient(id);
-        if (!p) return;
-        const vid = el.getAttribute('data-visit');
-        AKTISH.updatePatient(id, { visits: (p.visits || []).filter(v => v.id !== vid) });
-        toast('Запись удалена');
-        render();
+        toast('Удаление запрещено: история болезни хранится постоянно');
         break;
       }
       case 'print': window.print(); break;
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'schDate') {
+      state.scheduleDate = e.target.value;
+      render();
     }
   });
 

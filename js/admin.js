@@ -136,7 +136,7 @@
         <div class="ar-body">
           <b>${esc(d.name)}</b>
           <span>${esc(d.role || '—')}</span>
-          <span>PIN: ${esc(d.pin || '1111')} · ${d.active === false ? 'скрыт с сайта' : 'показывается на сайте'}</span>
+          <span>${d.active === false ? 'скрыт с сайта' : 'показывается на сайте'}${d.workStart ? ' · ' + esc(d.workStart) + '–' + esc(d.workEnd) : ''}</span>
         </div>
         <div class="ar-actions">
           <span class="status ${d.active === false ? 'status--off' : 'status--on'}">${d.active === false ? 'скрыт' : 'на сайте'}</span>
@@ -290,7 +290,22 @@
         ${uploadField('doc', d.photo || '', 'Фото врача')}
         <div class="field-row">
           <div class="field"><label>Имя и фамилия</label><input name="name" required value="${esc(d.name || '')}" placeholder="Аман Жергезбаев"></div>
-          <div class="field"><label>PIN для входа в кабинет</label><input name="pin" maxlength="4" value="${esc(d.pin || '1111')}"></div>
+          <div class="field-row">
+            <div class="field"><label>Приём с</label><input name="workStart" type="time" value="${esc(d.workStart || '09:00')}"></div>
+            <div class="field"><label>Приём до</label><input name="workEnd" type="time" value="${esc(d.workEnd || '19:00')}"></div>
+          </div>
+          <div class="field-row">
+            <div class="field"><label>Обед с</label><input name="lunchStart" type="time" value="${esc(d.lunchStart || '13:00')}"></div>
+            <div class="field"><label>Обед до</label><input name="lunchEnd" type="time" value="${esc(d.lunchEnd || '14:00')}"></div>
+          </div>
+          <div class="field">
+            <label>Шаг записи</label>
+            <select name="slotStep">
+              <option value="15"${d.slotStep === 15 ? ' selected' : ''}>15 минут</option>
+              <option value="30"${(d.slotStep || 30) === 30 ? ' selected' : ''}>30 минут</option>
+              <option value="60"${d.slotStep === 60 ? ' selected' : ''}>60 минут</option>
+            </select>
+          </div>
         </div>
         <div class="field"><label>Должность и специализация</label><input name="role" value="${esc(d.role || '')}" placeholder="Терапевт · эндодонтист"></div>
         <div class="field"><label>Короткое описание</label><textarea name="desc" placeholder="Стаж 9 лет. Лечение каналов, реставрация зубов.">${esc(d.desc || '')}</textarea></div>
@@ -402,7 +417,11 @@
       e.preventDefault();
       const data = {
         name: v('name'), role: v('role'), desc: v('desc'),
-        pin: (v('pin') || '1111').slice(0, 4),
+        workStart: v('workStart') || '09:00',
+        workEnd: v('workEnd') || '19:00',
+        lunchStart: v('lunchStart') || '',
+        lunchEnd: v('lunchEnd') || '',
+        slotStep: Number(v('slotStep')) || 30,
         photo: state.pendingImage || '',
         active: checked('active')
       };

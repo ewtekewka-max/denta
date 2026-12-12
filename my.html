@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Моя запись — Implantatas</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="css/style.css?v=3">
+<style>
+  .my-wrap{max-width:640px;margin:0 auto;padding:40px 20px 80px}
+  .my-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow-sm)}
+  .my-card h1{font-size:1.3rem;margin:0 0 6px}
+  .my-row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-size:.95rem}
+  .my-row:last-of-type{border-bottom:none}
+  .my-row span:first-child{color:var(--muted)}
+  .my-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+  .badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:.75rem;font-weight:600}
+  .badge--new{background:#e6f4f0;color:#0a5f50}
+  .badge--confirmed{background:#dff0d8;color:#2f6b26}
+  .badge--cancel{background:#f6dedd;color:#a4362f}
+  .badge--done{background:#eef1f0;color:#5b736f}
+  .my-note{color:var(--muted);font-size:.88rem;margin-top:14px;line-height:1.5}
+  .slot-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .slot{border:1px solid var(--line);background:#fbfdfc;border-radius:10px;padding:8px 14px;cursor:pointer;font-size:.9rem}
+  .slot:hover{border-color:var(--brand)}
+  .slot.is-picked{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .empty{text-align:center;padding:40px 10px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="my-wrap">
+  <div class="my-card" id="card">
+    <div class="empty">Загружаю…</div>
+  </div>
+  <p class="my-note">
+    Ссылка личная — не передавайте её другим. Если запись потерялась, позвоните в клинику.
+    <a href="index.html">Вернуться на сайт</a>
+  </p>
+</div>
+
+<script src="js/config.js?v=3"></script>
+<script src="js/store.js?v=3"></script>
+<script>
+(function () {
+  const card = document.getElementById('card');
+  const params = new URLSearchParams(location.search);
+  const token = params.get('t') || '';
+
+  const esc = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  const MONTHS = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+  function longDate(iso) {
+    if (!iso) return '—';
+    const p = String(iso).slice(0, 10).split('-');
+    return `${Number(p[2])} ${MONTHS[Number(p[1]) - 1]} ${p[0]}`;
+  }
+
+  const STATUS = {
+    new: ['Новая заявка', 'new'],
+    confirmed: ['Подтверждена', 'confirmed'],
+    done: ['Приём прошёл', 'done'],
+    cancel: ['Отменена', 'cancel']
+  };
+
+  function renderEmpty(text) {
+    card.innerHTML = `<div class="empty">${esc(text)}</div>`;
+  }
+
+  async function render() {
+    if (!token) { renderEmpty('Ссылка неполная. Откройте её из сообщения после записи.'); return; }
+
+    let appt = null;
+    try {
+      appt = await AKTISH.appointmentByToken(token);
+    } catch (e) {
+      console.error(e);
+      renderEmpty('Не удалось загрузить запись. Проверьте интернет и обновите страницу.');
+      return;
+    }
+
+    if (!appt) { renderEmpty('Запись не найдена. Возможно, ссылка устарела.'); return; }
+
+    const st = STATUS[appt.status] || ['Неизвестно', 'new'];
+    const canEdit = appt.status !== 'cancel';
+
+    card.innerHTML = `
+      <h1>Моя запись</h1>
+      <p class="muted small" style="margin:0 0 16px">${esc(appt.name)}</p>
+
+      <div class="my-row"><span>Статус</span><span class="badge badge--${st[1]}">${st[0]}</span></div>
+      <div class="my-row"><span>Дата</span><span>${esc(longDate(appt.date))}</span></div>
+      <div class="my-row"><span>Время</span><span>${esc(String(appt.time).slice(0,5))}</span></div>
+      <div class="my-row"><span>Врач</span><span>${esc(appt.doctorName)}</span></div>
+      <div class="my-row"><span>Услуга</span><span>${esc(appt.service || '—')}</span></div>
+      ${appt.comment ? `<div class="my-row"><span>Комментарий</span><span>${esc(appt.comment)}</span></div>` : ''}
+
+      ${canEdit ? `
+      <div class="my-actions">
+        <button class="btn btn--primary btn--sm" id="moveBtn">Перенести</button>
+        <button class="btn btn--danger btn--sm" id="cancelBtn">Отменить запись</button>
+      </div>` : `<p class="my-note">Запись отменена. Чтобы записаться снова, <a href="index.html">вернитесь на сайт</a>.</p>`}
+    `;
+
+    if (!canEdit) return;
+
+    document.getElementById('cancelBtn').addEventListener('click', async () => {
+      if (!confirm('Отменить запись? Время освободится для других.')) return;
+      try {
+        const ok = await AKTISH.cancelByToken(token);
+        if (ok) await render();
+        else alert('Не удалось отменить. Позвоните в клинику.');
+      } catch (e) { alert('Ошибка: ' + e.message); }
+    });
+
+    document.getElementById('moveBtn').addEventListener('click', () => openMove(appt));
+  }
+
+  async function openMove(appt) {
+    const today = AKTISH.todayISO();
+    card.innerHTML = `
+      <h1>Перенести запись</h1>
+      <p class="muted small" style="margin:0 0 16px">Сейчас: ${esc(longDate(appt.date))}, ${esc(String(appt.time).slice(0,5))} · ${esc(appt.doctorName)}</p>
+      <div class="field">
+        <label for="moveDate">Новая дата</label>
+        <input id="moveDate" type="date" min="${today}" value="${esc(appt.date)}">
+      </div>
+      <div id="slots"><p class="muted small">Загружаю свободное время…</p></div>
+      <div class="my-actions">
+        <button class="btn btn--primary btn--sm" id="saveMove" disabled>Сохранить</button>
+        <button class="btn btn--ghost btn--sm" id="backBtn">Назад</button>
+      </div>
+    `;
+
+    const dateEl = document.getElementById('moveDate');
+    const slotsEl = document.getElementById('slots');
+    const saveBtn = document.getElementById('saveMove');
+    let picked = '';
+
+    document.getElementById('backBtn').addEventListener('click', render);
+
+    async function loadSlots() {
+      picked = '';
+      saveBtn.disabled = true;
+      slotsEl.innerHTML = '<p class="muted small">Загружаю…</p>';
+
+      const doctorId = doctorOf(appt);
+      const slots = await AKTISH.freeSlots(doctorId, dateEl.value);
+
+      if (!slots.length) {
+        slotsEl.innerHTML = '<p class="muted small">На эту дату свободного времени нет. Выберите другой день.</p>';
+        return;
+      }
+      slotsEl.innerHTML = '<div class="slot-grid">' + slots.map(t =>
+        `<button type="button" class="slot" data-slot="${t}">${t}</button>`).join('') + '</div>';
+
+      slotsEl.querySelectorAll('.slot').forEach(btn => {
+        btn.addEventListener('click', () => {
+          slotsEl.querySelectorAll('.slot').forEach(b => b.classList.remove('is-picked'));
+          btn.classList.add('is-picked');
+          picked = btn.dataset.slot;
+          saveBtn.disabled = false;
+        });
+      });
+    }
+
+    dateEl.addEventListener('change', loadSlots);
+    await loadSlots();
+
+    saveBtn.addEventListener('click', async () => {
+      if (!picked) return;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Сохраняю…';
+      try {
+        const ok = await AKTISH.rescheduleByToken(token, dateEl.value, picked);
+        if (ok) await render();
+        else alert('Время заняли. Выберите другое.');
+      } catch (e) {
+        alert(e.message || 'Не удалось перенести');
+        await loadSlots();
+      } finally {
+        saveBtn.textContent = 'Сохранить';
+      }
+    });
+  }
+
+  /* в демо-режиме ищем врача по названию, в облаке — по данным записи */
+  function doctorOf(appt) {
+    const docs = AKTISH.getDoctors ? AKTISH.getDoctors() : [];
+    const byName = docs.find(d => d.name === appt.doctorName);
+    return (byName && byName.id) || (docs[0] && docs[0].id) || '';
+  }
+
+  AKTISH.setErrorHandler(() => {});
+  AKTISH.init().then(render).catch(err => {
+    console.error(err);
+    renderEmpty('Ошибка загрузки. Проверьте интернет.');
+  });
+})();
+</script>
+</body>
+</html>
