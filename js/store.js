@@ -85,7 +85,7 @@ const AKTISH = (() => {
   ];
 
   const DEFAULT_SETTINGS = {
-    name: 'Implantatas',
+    name: 'Стоматология',
     phone: '+996 770 54 77 97',
     phoneHref: '+996770547797',
     phone2: '+996 (312) 54-79-97',
@@ -186,9 +186,39 @@ const AKTISH = (() => {
 
   const rest = (path, o) => http('/rest/v1/' + path, o);
   const rpc = (fn, args) => http('/rest/v1/rpc/' + fn, { method: 'POST', body: args || {}, what: 'RPC ' + fn });
+  /* Показывает настоящую причину отказа, а не общую фразу.
+     Supabase присылает JSON: code, message, details, hint. */
   function fail(err) {
     console.error(err);
-    onError('Не удалось сохранить на сервере. Проверьте интернет и права доступа.');
+    const raw = String((err && err.message) || err || '');
+    let text = '';
+
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) {
+      try {
+        const j = JSON.parse(m[0]);
+        text = j.message || j.details || j.hint || '';
+        if (j.code) text += ' [' + j.code + ']';
+      } catch (e) { /* не JSON — берём строку как есть */ }
+    }
+    if (!text) text = raw.replace(/^[^:]*:\s*/, '').slice(0, 200);
+
+    const code = (raw.match(/\[(\w{5})\]/) || [])[1] || '';
+    let hint = '';
+
+    if (code === '42501') {
+      hint = 'Нет прав. Вы вошли как врач — это действие только для админа, либо у аккаунта нет строки в staff.';
+    } else if (code === '23P01' || /conflicting key|exclusion/i.test(raw)) {
+      hint = 'Это время уже занято у этого врача. Выберите другое.';
+    } else if (code === '23503') {
+      hint = 'Запись ссылается на несуществующего врача или пациента. Аккаунт привязан к врачу?';
+    } else if (code === '22P02') {
+      hint = 'Неверный формат идентификатора. Обновите страницу и попробуйте снова.';
+    } else if (/P0001/.test(raw)) {
+      hint = 'Правило записи не выполнено.';
+    }
+
+    onError((hint || 'Не удалось сохранить на сервере.') + (text ? ' — ' + text : ''));
   }
 
   /* ---------------- маппинг строк БД → приложение ---------------- */
@@ -204,7 +234,8 @@ const AKTISH = (() => {
   });
   const mapWork = (r) => ({
     id: r.id, title: r.title || '', category: r.category || '', desc: r.description || '',
-    image: r.image_url || '', active: r.is_active !== false, sort: r.sort_order || 0,
+    image: r.image_url || '', imageAfter: r.image_url_after || '',
+    active: r.is_active !== false, sort: r.sort_order || 0,
     consent: !!r.patient_consent, createdAt: r.created_at
   });
   const mapService = (r) => ({
@@ -498,6 +529,7 @@ const AKTISH = (() => {
     if ('category' in p) r.category = p.category;
     if ('desc' in p) r.description = p.desc;
     if ('image' in p) r.image_url = p.image;
+    if ('imageAfter' in p) r.image_url_after = p.imageAfter || null;
     if ('active' in p) r.is_active = p.active;
     if ('sort' in p) r.sort_order = p.sort;
     if ('consent' in p) r.patient_consent = p.consent;
@@ -621,10 +653,25 @@ const AKTISH = (() => {
     cache.appointments.push(appt);
     return appt;
   }
-  function updateAppointment(id, patch) {
+  /* Раньше статус менялся только на экране: запрос уходил в базу «в фоне»,
+     ошибка никуда не выводилась, и после перезагрузки запись возвращалась
+     в прежнее состояние. Теперь ждём ответ сервера и при отказе
+     возвращаем прежний список — экран показывает то, что реально в базе. */
+  async function updateAppointment(id, patch) {
+    const prev = cache.appointments.slice();
     cache.appointments = cache.appointments.map(a => a.id === id ? Object.assign({}, a, patch) : a);
-    if (CLOUD) rest('appointments?id=eq.' + id, { method: 'PATCH', body: rowAppt(patch), prefer: 'return=minimal', what: 'Запись' }).catch(fail);
-    else lsWrite(K.appts, cache.appointments);
+
+    if (!CLOUD) { lsWrite(K.appts, cache.appointments); return cache.appointments; }
+
+    try {
+      await rest('appointments?id=eq.' + id, {
+        method: 'PATCH', body: rowAppt(patch), prefer: 'return=minimal', what: 'Запись'
+      });
+    } catch (e) {
+      cache.appointments = prev;
+      fail(e);
+      throw e;
+    }
     return cache.appointments;
   }
   function removeAppointment(id) {
@@ -657,8 +704,10 @@ const AKTISH = (() => {
         const newIds = new Set(patch.visits.map(v => v.id));
         patch.visits.filter(v => !oldIds.has(v.id)).forEach(v =>
           rest('visits', { method: 'POST', body: rowVisit(v, id), prefer: 'return=minimal', what: 'Визит' }).catch(fail));
+        /* удаление визитов запрещено на уровне базы — не отправляем DELETE,
+           чтобы не показывать ложную ошибку сохранения */
         oldList.filter(v => !newIds.has(v.id)).forEach(v =>
-          rest('visits?id=eq.' + v.id, { method: 'DELETE', prefer: 'return=minimal', what: 'Визит' }).catch(fail));
+          console.info('[Implantatas] визит нельзя удалить, он остаётся в истории:', v.id));
       }
       const body = rowPatient(patch);
       if (Object.keys(body).length) {

@@ -74,13 +74,13 @@ input,select,textarea{font:inherit;color:inherit}
 /* ---------- Hero ---------- */
 .hero{padding:clamp(36px,6vw,72px) 0 clamp(28px,4vw,48px)}
 
-/* Hero с фотографией на фоне — файл assets/photos/hero.jpg */
+/* Hero с фотографией на фоне — файл assets/photos/hero-clinic.jpg */
 .hero--photo{position:relative;overflow:hidden;border-radius:0 0 30px 30px;color:#fff}
 .hero--photo::before{
   content:"";position:absolute;inset:0;z-index:0;
   background-image:
     linear-gradient(180deg,rgba(5,30,26,.76),rgba(5,30,26,.54) 45%,rgba(5,30,26,.86)),
-    url("../assets/photos/hero.jpg");
+    url("../assets/photos/hero-clinic.jpg");
   background-size:cover;background-position:center;background-repeat:no-repeat;
 }
 .hero--photo > .container{position:relative;z-index:1}
@@ -365,3 +365,36 @@ a.contact-row:hover b{color:var(--brand-dark)}
   .admin-row .thumb{width:48px;height:48px}
 }
 @media print{.site-header,.tabs,.save-bar,.notif-btn,.app-header,.back-link{display:none}}
+
+/* Карточка услуги с фотографией */
+.card--photo{padding:0;overflow:hidden}
+.card--photo .service-photo{height:168px;overflow:hidden;background:var(--brand-soft)}
+.card--photo .service-photo img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
+.card--photo:hover .service-photo img{transform:scale(1.06)}
+.card--photo .service-body{padding:18px 20px 20px}
+.card--photo .service-body h3{margin-bottom:8px}
+.card--photo .service-price{margin-top:14px;margin-bottom:0}
+@media (max-width:720px){
+  .card--photo .service-photo{height:150px}
+}
+
+/* ---------- Работа: пара «до / после» ---------- */
+.work-photo--pair{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.work-photo figure{position:relative;margin:0;overflow:hidden;background:var(--brand-soft)}
+.work-photo figure img{width:100%;height:100%;object-fit:cover;display:block}
+.work-photo figcaption{
+  position:absolute;left:8px;bottom:8px;
+  background:rgba(5,30,26,.72);color:#fff;
+  font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
+  padding:3px 8px;border-radius:999px;backdrop-filter:blur(4px);
+}
+/* фото одиночное (если «после» не загружено) — растягиваем на всю ширину */
+.work-photo:not(.work-photo--pair) figure img{width:100%;aspect-ratio:4/3;object-fit:cover}
+
+/* поле, которое нельзя менять (врач записывает визит на себя) */
+.field-static{
+  display:flex;flex-direction:column;gap:2px;
+  background:#f2f8f6;border:1px solid var(--line);border-radius:10px;
+  padding:10px 12px;font-weight:600;color:var(--ink);
+}
+.field-static small{font-weight:400;color:var(--muted);font-size:.78rem}

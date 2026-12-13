@@ -20,13 +20,27 @@
    на localStorage этого браузера. */
 
 /* Telegram-бот: имя из @BotFather, без @.
-   Нужно для подтверждения номера при записи. */
+
+   ВЫКЛЮЧЕНО, пока бот не создан и не задеплоен.
+   Пока enabled: false — запись на сайте работает сразу,
+   без подтверждения номера.
+
+   Включать в таком порядке:
+     1. создать бота у @BotFather (3 минуты);
+     2. задеплоить функцию telegram-bot в Supabase;
+     3. вписать токен в секреты Supabase;
+     4. прописать webhook;
+     5. только потом поставить enabled: true и имя бота.
+
+   Если включить раньше — пациент упрётся в кнопку
+   «Открыть Telegram», которая ведёт на несуществующего бота,
+   и запись не завершится. */
 window.TELEGRAM = {
   bot: 'implantatas_caller_bot',
-  enabled: true
+  enabled: false
 };
 
 window.SUPABASE = {
   url: 'https://lpphcqlpvwgeqxtivehm.supabase.co',
-  anonKey: 'sb_publishable_OOFk-8byEmoz7_dMTwAHbQ_3XfRsf36'   // ← сюда ключ sb_publishable_...
+  anonKey: ''   // ← сюда ключ sb_publishable_...
 };

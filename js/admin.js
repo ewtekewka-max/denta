@@ -7,7 +7,7 @@
   const state = {
     route: 'doctors',
     editing: null,        // {type:'doctor'|'work', id}
-    pendingImage: ''
+    pendingImages: {}     // ключ поля → ссылка на фото
   };
 
   const $ = (sel, root) => (root || document).querySelector(sel);
@@ -200,7 +200,7 @@
     modal.classList.remove('is-open');
     document.body.style.overflow = '';
     state.editing = null;
-    state.pendingImage = '';
+    state.pendingImages = {};
   }
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-close-modal]') || e.target === modal) closeModal();
@@ -231,7 +231,10 @@
     const urlInput = $('#url-' + id);
     if (!box || !input) return;
 
-    state.pendingImage = state.pendingImage || (preview && !preview.hidden ? preview.querySelector('img').getAttribute('src') : '');
+    if (!(id in state.pendingImages)) {
+      state.pendingImages[id] = (preview && !preview.hidden && preview.querySelector('img'))
+        ? preview.querySelector('img').getAttribute('src') : '';
+    }
 
     box.addEventListener('click', (e) => {
       if (e.target !== input) input.click();
@@ -253,7 +256,7 @@
       try {
         toast(AKTISH.isCloud ? 'Загружаю фото…' : 'Обрабатываю фото…');
         const link = await AKTISH.uploadPhoto(file, folder);
-        state.pendingImage = link;
+        state.pendingImages[id] = link;
         preview.hidden = false;
         preview.querySelector('img').src = link;
         if (urlInput) urlInput.value = AKTISH.isCloud ? link : '';
@@ -267,7 +270,7 @@
     if (urlInput) {
       urlInput.addEventListener('input', () => {
         if (urlInput.value.trim()) {
-          state.pendingImage = urlInput.value.trim();
+          state.pendingImages[id] = urlInput.value.trim();
           preview.hidden = false;
           preview.querySelector('img').src = urlInput.value.trim();
         }
@@ -280,7 +283,7 @@
     const editing = !!id;
     const d = editing ? AKTISH.getDoctor(id) : {};
     state.editing = { type: 'doctor', id: id || null };
-    state.pendingImage = d.photo || '';
+    state.pendingImages = { doc: d.photo || '' };
 
     openModal(editing ? 'Изменить врача' : 'Новый врач',
       editing ? 'Изменения сразу появятся на сайте' : 'Добавьте карточку врача на сайт');
@@ -327,14 +330,17 @@
     const editing = !!id;
     const w = editing ? AKTISH.getWorks(false).find(x => x.id === id) || {} : {};
     state.editing = { type: 'work', id: id || null };
-    state.pendingImage = w.image || '';
+    state.pendingImages = { workBefore: w.image || '', workAfter: w.imageAfter || '' };
 
     openModal(editing ? 'Изменить работу' : 'Новая работа',
       'Фото появится в блоке «Наши работы» на сайте');
 
     $('#modalBody').innerHTML = `
       <form id="workForm">
-        ${uploadField('work', w.image || '', 'Фото работы (до / после)')}
+        <div class="field-row">
+          <div class="field">${uploadField('workBefore', w.image || '', 'Фото «до»')}</div>
+          <div class="field">${uploadField('workAfter', w.imageAfter || '', 'Фото «после»')}</div>
+        </div>
         <div class="field"><label>Название</label><input name="title" required value="${esc(w.title || '')}" placeholder="Реставрация фронтальных зубов"></div>
         <div class="field-row">
           <div class="field"><label>Категория</label>
@@ -354,7 +360,8 @@
         </div>
       </form>`;
 
-    bindUpload('work');
+    bindUpload('workBefore');
+    bindUpload('workAfter');
   }
 
   /* ---------- действия ---------- */
@@ -422,7 +429,7 @@
         lunchStart: v('lunchStart') || '',
         lunchEnd: v('lunchEnd') || '',
         slotStep: Number(v('slotStep')) || 30,
-        photo: state.pendingImage || '',
+        photo: state.pendingImages.doc || '',
         active: checked('active')
       };
       if (!data.name) { form.elements['name'].focus(); return; }
@@ -442,10 +449,12 @@
       e.preventDefault();
       const data = {
         title: v('title'), category: v('category'), desc: v('desc'),
-        image: state.pendingImage || '', active: checked('active')
+        image: state.pendingImages.workBefore || '',
+        imageAfter: state.pendingImages.workAfter || '',
+        active: checked('active')
       };
       if (!data.title) { form.elements['title'].focus(); return; }
-      if (!data.image) { toast('Добавьте фото работы'); return; }
+      if (!data.image) { toast('Добавьте фото «до»'); return; }
 
       if (state.editing && state.editing.id) {
         AKTISH.updateWork(state.editing.id, data);

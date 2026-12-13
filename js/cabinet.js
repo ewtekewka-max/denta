@@ -23,6 +23,19 @@
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
   const digits = (s) => String(s || '').replace(/\D/g, '');
+
+  /* Кто ставит врача в записи:
+       админ  — выбирает любого;
+       врач   — только себя, поле подменено надписью. */
+  function doctorPicker(note) {
+    if (AKTISH.isAdmin()) {
+      return `<select name="doctor">${AKTISH.publicDoctors()
+        .map(d => `<option value="${esc(d.id)}" ${d.id === state.doctor.id ? 'selected' : ''}>${esc(d.name)}</option>`)
+        .join('')}</select>`;
+    }
+    return `<input type="hidden" name="doctor" value="${esc(state.doctor.id)}">
+      <div class="field-static">${esc(state.doctor.name)}<small>${esc(note || 'запись идёт на вас')}</small></div>`;
+  }
   const byTime = (a, b) => (a.time || '').localeCompare(b.time || '');
 
   function toast(text) {
@@ -453,7 +466,7 @@
             </div>
             <div class="field-row">
               <div class="field"><label>Врач</label>
-                <select name="doctor">${AKTISH.publicDoctors().map(d => `<option value="${d.id}" ${d.id === state.doctor.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
+                ${doctorPicker('пациент записывается к вам')}
               </div>
               <div class="field"><label>Услуга</label>
                 <select name="service">${AKTISH.SERVICES.map(s => `<option>${esc(s)}</option>`).join('')}</select>
@@ -596,7 +609,7 @@
             <div class="field-row">
               <div class="field"><label>Дата визита</label><input name="date" type="date" value="${AKTISH.todayISO()}" required></div>
               <div class="field"><label>Врач</label>
-                <select name="doctor">${AKTISH.publicDoctors().map(d => `<option value="${d.id}" ${d.id === state.doctor.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
+                ${doctorPicker('визит записывается на вас')}
               </div>
             </div>
             <div class="field-row">
@@ -648,22 +661,25 @@
 
     switch (action) {
       case 'confirm': {
-        AKTISH.updateAppointment(id, { status: 'confirmed' });
-        toast('Запись подтверждена');
-        render();
+        el.disabled = true;
+        AKTISH.updateAppointment(id, { status: 'confirmed' })
+          .then(() => { toast('Запись подтверждена'); render(); })
+          .catch(() => { el.disabled = false; render(); });
         break;
       }
       case 'done': {
-        AKTISH.updateAppointment(id, { status: 'done' });
-        toast('Отмечено: пациент пришёл');
-        render();
+        el.disabled = true;
+        AKTISH.updateAppointment(id, { status: 'done' })
+          .then(() => { toast('Отмечено: пациент пришёл'); render(); })
+          .catch(() => { el.disabled = false; render(); });
         break;
       }
       case 'cancel': {
         if (!confirm('Отменить эту запись?')) return;
-        AKTISH.updateAppointment(id, { status: 'cancel' });
-        toast('Запись отменена');
-        render();
+        el.disabled = true;
+        AKTISH.updateAppointment(id, { status: 'cancel' })
+          .then(() => { toast('Запись отменена'); render(); })
+          .catch(() => { el.disabled = false; render(); });
         break;
       }
       case 'open-card': {
@@ -776,7 +792,8 @@
       if (!p) return;
       const visits = (p.visits || []).slice();
       visits.push({
-        id: AKTISH.uid('v'), date: v('date'), doctor: v('doctor'),
+        id: AKTISH.uid('v'), date: v('date'),
+        doctor: AKTISH.isAdmin() ? v('doctor') : state.doctor.id,
         tooth: v('tooth'), complaint: v('complaint'),
         diagnosis: v('diagnosis'), treatment: v('treatment'),
         sum: v('sum')

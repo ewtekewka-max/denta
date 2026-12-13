@@ -61,7 +61,10 @@
 
     grid.innerHTML = list.map(w => `
       <article class="work">
-        <div class="work-photo">${w.image ? `<img src="${esc(w.image)}" alt="${esc(w.title)}" loading="lazy">` : ''}</div>
+        <div class="work-photo ${w.imageAfter ? 'work-photo--pair' : ''}">
+          ${w.image ? `<figure><img src="${esc(w.image)}" alt="${esc(w.title)} — до" loading="lazy">${w.imageAfter ? '<figcaption>До</figcaption>' : ''}</figure>` : ''}
+          ${w.imageAfter ? `<figure><img src="${esc(w.imageAfter)}" alt="${esc(w.title)} — после" loading="lazy"><figcaption>После</figcaption></figure>` : ''}
+        </div>
         <div class="work-body">
           <div class="work-cat">${esc(w.category || '')}</div>
           <h3>${esc(w.title)}</h3>
