@@ -967,9 +967,14 @@ const AKTISH = (() => {
   async function tgLink() {
     const code = 'S' + Math.random().toString(36).slice(2, 9).toUpperCase();
     if (!CLOUD) return code;
+    /* В сессии лежит user_id, а не user: объект user не сохраняется в localStorage,
+       поэтому session.user всегда undefined и staff_user уходил null — RLS отклонял вставку. */
+    if (!session || !session.user_id) {
+      throw new Error('Сессия истекла — войдите в кабинет заново.');
+    }
     await rest('staff_tg_links', {
       method: 'POST', prefer: 'return=minimal', what: 'Привязка Telegram',
-      body: { code, staff_user: session && session.user && session.user.id }
+      body: { code, staff_user: session.user_id }
     });
     return code;
   }
@@ -978,7 +983,7 @@ const AKTISH = (() => {
     if (!CLOUD || !session) return null;
     try {
       const rows = await rest('staff?select=telegram_chat_id,notify_new,notify_day,notify_hour&user_id=eq.' +
-        (session.user && session.user.id));
+        session.user_id);
       return rows && rows[0] ? rows[0] : null;
     } catch (e) { return null; }
   }
