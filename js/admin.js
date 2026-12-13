@@ -305,7 +305,7 @@
             <label>Шаг записи</label>
             <select name="slotStep">
               <option value="15"${d.slotStep === 15 ? ' selected' : ''}>15 минут</option>
-              <option value="30"${(d.slotStep || 30) === 30 ? ' selected' : ''}>30 минут</option>
+              <option value="30"${d.slotStep === 30 ? ' selected' : ''}>30 минут</option>
               <option value="60"${d.slotStep === 60 ? ' selected' : ''}>60 минут</option>
             </select>
           </div>
@@ -428,7 +428,7 @@
         workEnd: v('workEnd') || '19:00',
         lunchStart: v('lunchStart') || '',
         lunchEnd: v('lunchEnd') || '',
-        slotStep: Number(v('slotStep')) || 30,
+        slotStep: Number(v('slotStep')) || 60,
         photo: state.pendingImages.doc || '',
         active: checked('active')
       };

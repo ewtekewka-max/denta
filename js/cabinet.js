@@ -245,6 +245,23 @@
     const patients = AKTISH.getPatients();
     const newCount = list.filter(a => a.status === 'new').length;
 
+    /* Деньги: суммы визитов этого врача. amount в базе — numeric, sumValue считает store.js */
+    const myVisits = [];
+    patients.forEach(p => (p.visits || []).forEach(v => {
+      if (v.doctor === state.doctor.id) myVisits.push(v);
+    }));
+    const monday = (function () {
+      const d = new Date(today + 'T00:00:00');
+      d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      return d.toISOString().slice(0, 10);
+    })();
+    const monthStart = today.slice(0, 8) + '01';
+    const sumFrom = (from) => myVisits
+      .filter(v => String(v.date) >= from)
+      .reduce((acc, v) => acc + (v.sumValue || 0), 0);
+    const money = (n) => n.toLocaleString('ru-RU') + ' сом';
+    const weekSum = sumFrom(monday), monthSum = sumFrom(monthStart);
+
     const notifHtml = notifications.length
       ? notifications.slice(0, 6).map(n => `
         <div class="alert ${n.kind}">
@@ -306,6 +323,10 @@
               <div class="stat"><b>${newCount}</b><span>новых заявок</span></div>
               <div class="stat"><b>${patients.length}</b><span>пациентов в базе</span></div>
             </div>
+            <div class="stats" style="margin-top:10px">
+              <div class="stat"><b>${esc(money(weekSum))}</b><span>оплачено за неделю</span></div>
+              <div class="stat"><b>${esc(money(monthSum))}</b><span>оплачено за месяц</span></div>
+            </div>
           </section>
 
           <section class="panel">
@@ -340,10 +361,14 @@
 
     const belong = AKTISH.BLOCKS || [];
     const appts = AKTISH.getAppointments().filter(a => a.date === date && a.status !== 'cancel');
+    /* занятость коллег — только время, без имён и телефонов */
+    const busyAll = (AKTISH.BUSY || []).filter(b => b.date === date && b.status !== 'cancel');
 
     const cards = doctors.map(d => {
       const mine = d.id === myDoc;
-      const own = appts.filter(a => a.doctor === d.id).sort(byTime);
+      const own = (d.id === myDoc
+        ? appts.filter(a => a.doctor === d.id)
+        : busyAll.filter(b => b.doctor === d.id)).sort(byTime);
       const blocks = belong.filter(b => b.doctor === d.id && b.date === date);
 
       const rows = mine
@@ -473,7 +498,7 @@
               </div>
             </div>
             <div class="field-row">
-              <div class="field"><label>Дата</label><input name="date" type="date" value="${AKTISH.todayISO()}" required></div>
+              <div class="field"><label>Дата</label><input name="date" type="date" value="${AKTISH.nextOpenDay(AKTISH.todayISO())}" required></div>
               <div class="field"><label>Время</label>
                 <select name="time">${['09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00'].map(t => `<option>${t}</option>`).join('')}</select>
               </div>

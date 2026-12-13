@@ -21,9 +21,18 @@
   .badge--done{background:#eef1f0;color:#5b736f}
   .my-note{color:var(--muted);font-size:.88rem;margin-top:14px;line-height:1.5}
   .slot-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-  .slot{border:1px solid var(--line);background:#fbfdfc;border-radius:10px;padding:8px 14px;cursor:pointer;font-size:.9rem}
-  .slot:hover{border-color:var(--brand)}
+  .slot{display:inline-flex;flex-direction:column;align-items:center;gap:1px;min-width:76px;border:1px solid var(--line);background:#fbfdfc;border-radius:10px;padding:8px 12px;cursor:pointer;font-size:.9rem;line-height:1.2}
+  .slot:hover:not(:disabled){border-color:var(--brand)}
   .slot.is-picked{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .slot:disabled{cursor:not-allowed}
+  .slot em{font-style:normal;font-size:.6rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+  .slot--taken{background:#f4f6f5;border-color:#e3e9e7;color:#8a9995}
+  .slot--taken em{color:#a33c34}
+  .slot--lunch{background:#f8f5ee;border-color:#ece3cd;color:#8a7a55}
+  .slot--lunch em{color:#8a7a55}
+  .slot--past{background:#f6f7f7;color:#b3bebb}
+  .slot--past em{color:#b3bebb}
+  .slot-empty{margin:0;color:var(--muted);font-size:.9rem}
   .empty{text-align:center;padding:40px 10px;color:var(--muted)}
 </style>
 </head>
@@ -146,16 +155,35 @@
       slotsEl.innerHTML = '<p class="muted small">Загружаю…</p>';
 
       const doctorId = doctorOf(appt);
-      const slots = await AKTISH.freeSlots(doctorId, dateEl.value);
+
+      if (AKTISH.isClosedDay(dateEl.value)) {
+        slotsEl.innerHTML = '<p class="muted small">Воскресенье — выходной. Выберите другой день.</p>';
+        return;
+      }
+
+      const slots = await AKTISH.daySlots(doctorId, dateEl.value);
+      const TAGS = { taken: 'занято', lunch: 'обед', past: 'прошло' };
 
       if (!slots.length) {
         slotsEl.innerHTML = '<p class="muted small">На эту дату свободного времени нет. Выберите другой день.</p>';
         return;
       }
-      slotsEl.innerHTML = '<div class="slot-grid">' + slots.map(t =>
-        `<button type="button" class="slot" data-slot="${t}">${t}</button>`).join('') + '</div>';
 
-      slotsEl.querySelectorAll('.slot').forEach(btn => {
+      const freeCount = slots.filter(s => s.state === 'free').length;
+      const satNote = AKTISH.dayOfWeek(dateEl.value) === 6
+        ? '<p class="muted small" style="margin:0 0 8px">В субботу принимаем с 10:00 до 17:00.</p>' : '';
+      const allTaken = freeCount
+        ? ''
+        : '<p class="muted small" style="margin:0 0 8px">Свободных часов не осталось — выберите другой день.</p>';
+
+      slotsEl.innerHTML = satNote + allTaken + '<div class="slot-grid">' + slots.map(s => {
+        const free = s.state === 'free';
+        const tag = TAGS[s.state] ? `<em>${TAGS[s.state]}</em>` : '';
+        return `<button type="button" class="slot slot--${s.state}" data-slot="${s.time}"`
+          + (free ? '' : ' disabled') + `><span>${s.time}</span>${tag}</button>`;
+      }).join('') + '</div>';
+
+      slotsEl.querySelectorAll('.slot:not([disabled])').forEach(btn => {
         btn.addEventListener('click', () => {
           slotsEl.querySelectorAll('.slot').forEach(b => b.classList.remove('is-picked'));
           btn.classList.add('is-picked');

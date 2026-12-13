@@ -101,7 +101,8 @@
     success.classList.remove('is-visible');
     form.reset();
     fillDoctorSelect();
-    dateInput.value = today;
+    /* если сегодня воскресенье — сразу подставляем ближайший рабочий день */
+    dateInput.value = AKTISH.nextOpenDay(today);
     dateInput.min = today;
     if (doctorId && doctorSelect.querySelector(`option[value="${doctorId}"]`)) {
       doctorSelect.value = doctorId;
@@ -143,35 +144,74 @@
   const timeSelect = document.getElementById('bkTime');
   let lastSlots = [];
 
+  const timeGrid = document.getElementById('bkTimeGrid');
+  const SLOT_TAG = { taken: 'занято', lunch: 'обед', past: 'прошло' };
+
   function renderSlots(slots, note) {
-    lastSlots = slots;
-    if (!timeSelect) return;
-    if (!slots.length) {
-      timeSelect.innerHTML = '<option value="">Нет свободного времени</option>';
-      timeSelect.disabled = true;
-    } else {
-      timeSelect.disabled = false;
-      timeSelect.innerHTML = slots.map(t => `<option value="${t}">${t}</option>`).join('');
-    }
+    /* принимаем и [{time,state}], и просто ['09:00', …] */
+    const list = (slots || []).map(s => (typeof s === 'string' ? { time: s, state: 'free' } : s));
+    lastSlots = list;
+
+    if (timeSelect) timeSelect.value = '';
+    if (!timeGrid) return;
+
     let hint = document.getElementById('slotHint');
-    if (!hint && timeSelect.parentElement) {
+    if (!hint) {
       hint = document.createElement('small');
       hint.id = 'slotHint';
       hint.className = 'muted';
-      hint.style.cssText = 'margin-top:4px;display:block;font-size:.78rem';
-      timeSelect.parentElement.appendChild(hint);
+      hint.style.cssText = 'margin-top:6px;display:block;font-size:.78rem';
+      timeGrid.parentElement.appendChild(hint);
     }
-    if (hint) hint.textContent = note || (slots.length ? 'Свободно ' + slots.length + ' слотов' : 'На эту дату всё занято — выберите другой день');
+
+    if (!list.length) {
+      timeGrid.innerHTML = `<p class="slot-empty">${note || 'Нет времени на эту дату'}</p>`;
+      hint.textContent = '';
+      return;
+    }
+
+    timeGrid.innerHTML = list.map(s => {
+      const free = s.state === 'free';
+      const tag = SLOT_TAG[s.state] ? `<em>${SLOT_TAG[s.state]}</em>` : '';
+      return `<button type="button" class="slot slot--${s.state}" data-time="${s.time}"`
+        + (free ? '' : ' disabled aria-disabled="true"') + `><span>${s.time}</span>${tag}</button>`;
+    }).join('');
+
+    timeGrid.querySelectorAll('.slot:not([disabled])').forEach(btn => {
+      btn.addEventListener('click', () => {
+        timeGrid.querySelectorAll('.slot').forEach(b => b.classList.remove('is-picked'));
+        btn.classList.add('is-picked');
+        if (timeSelect) timeSelect.value = btn.dataset.time;
+      });
+    });
+
+    const freeCount = list.filter(s => s.state === 'free').length;
+    const takenCount = list.filter(s => s.state === 'taken').length;
+
+    /* если свободен всего один слот — подставляем сразу, чтобы не искать */
+    if (freeCount === 1) {
+      const only = timeGrid.querySelector('.slot:not([disabled])');
+      if (only) only.click();
+    }
+
+    hint.textContent = note
+      || (freeCount
+        ? `Свободно ${freeCount}` + (takenCount ? `, занято ${takenCount}` : '')
+        : 'На эту дату всё занято — выберите другой день');
   }
 
   async function slotsFor(doctorId, date) {
-    if (doctorId !== 'any') return await AKTISH.freeSlots(doctorId, date);
-    // «любой свободный»: объединяем время всех врачей
+    if (doctorId !== 'any') return await AKTISH.daySlots(doctorId, date);
+    // «любой свободный»: время свободно, если свободно хотя бы у одного врача
     const all = AKTISH.publicDoctors();
-    const sets = await Promise.all(all.map(d => AKTISH.freeSlots(d.id, date)));
-    const union = new Set();
-    sets.forEach(list => list.forEach(t => union.add(t)));
-    return Array.from(union).sort();
+    if (!all.length) return [];
+    const sets = await Promise.all(all.map(d => AKTISH.daySlots(d.id, date)));
+    const byTime = new Map();
+    sets.forEach(list => list.forEach(s => {
+      const cur = byTime.get(s.time);
+      if (!cur || (cur.state !== 'free' && s.state === 'free')) byTime.set(s.time, s);
+    }));
+    return Array.from(byTime.values()).sort((a, b) => a.time.localeCompare(b.time));
   }
 
   async function refreshSlots() {
@@ -179,6 +219,10 @@
     const date = (dateInput && dateInput.value) || today;
     if (!docId || !date) { renderSlots([], 'Выберите врача и дату'); return; }
     if (!dateInput.value) dateInput.value = date;
+    if (AKTISH.isClosedDay(date)) {
+      renderSlots([], 'Воскресенье — выходной. Выберите другой день.');
+      return;
+    }
     renderSlots([], 'Загружаю свободное время…');
     const slots = await slotsFor(docId, date);
     renderSlots(slots);
@@ -282,16 +326,38 @@
     const chosen = timeSelect ? timeSelect.value : '';
     if (!chosen) { showError('Выберите свободное время — на этот день его нет'); return; }
 
+    /* день недели: воскресенье закрыто, суббота с 10:00 до 17:00 */
+    const dayIso = (form.elements['date'] || {}).value || today;
+    if (AKTISH.isClosedDay(dayIso)) {
+      showError('Воскресенье — выходной. Выберите другой день.');
+      return;
+    }
+    const dow = AKTISH.dayOfWeek(dayIso);
+    if (dow === 6 && (chosen < '10:00' || chosen > '17:00')) {
+      showError('В субботу записываем с 10:00 до 17:00. Выберите другое время.');
+      return;
+    }
+
+    /* согласие на обработку данных фиксируем в базе (consent_at) */
+    const consentEl = document.getElementById('bkConsent');
+    if (consentEl && !consentEl.checked) {
+      showError('Поставьте галочку согласия на обработку данных — без неё запись оформить нельзя.');
+      consentEl.focus();
+      return;
+    }
+
     // перед отправкой проверим ещё раз: слот мог занять кто-то другой
     const isoDate = form.elements['date'].value || today;
     const pickedDoctor = form.elements['doctor'].value;
+
+    const isFree = (list, t) => (list || []).some(s => (s.time || s) === t && (s.state === undefined || s.state === 'free'));
 
     let doctorId = pickedDoctor;
     if (pickedDoctor === 'any') {
       const docs = AKTISH.publicDoctors();
       for (const d of docs) {
-        const list = await AKTISH.freeSlots(d.id, isoDate);
-        if (list.includes(chosen)) { doctorId = d.id; break; }
+        const list = await AKTISH.daySlots(d.id, isoDate);
+        if (isFree(list, chosen)) { doctorId = d.id; break; }
       }
       if (doctorId === 'any') {
         showError('Это время только что заняли. Выберите другое.');
@@ -299,8 +365,8 @@
         return;
       }
     } else {
-      const fresh = await AKTISH.freeSlots(doctorId, isoDate);
-      if (!fresh.includes(chosen)) {
+      const fresh = await AKTISH.daySlots(doctorId, isoDate);
+      if (!isFree(fresh, chosen)) {
         renderSlots(fresh, 'Это время только что заняли — выберите другое');
         showError('Это время только что заняли. Выберите другое.');
         return;
@@ -337,13 +403,20 @@
         time: chosen,
         comment: form.elements['comment'].value.trim(),
         status: 'new',
-        source: 'site'
+        source: 'site',
+        consent: !!(consentEl && consentEl.checked)
       });
     } catch (err) {
       if (button) { button.disabled = false; button.textContent = 'Отправить заявку'; }
       const msg = String(err && err.message || '');
       if (/уже есть запись|DUPLICATE/i.test(msg)) {
         showError('На эту дату у вас уже есть запись. Проверьте её по ссылке из прошлого сообщения или позвоните в клинику.');
+      } else if (/HOUR_ALIGNED|начале часа/i.test(msg)) {
+        showError('Приём начинается в начале часа: 09:00, 10:00, 11:00… Выберите другое время.');
+      } else if (/CLOSED_DAY|Воскресенье/i.test(msg)) {
+        showError('Воскресенье — выходной. Выберите другой день.');
+      } else if (/OUT_OF_HOURS|В субботу/i.test(msg)) {
+        showError('В субботу записываем с 10:00 до 17:00. Выберите другое время.');
       } else if (/занято|SLOT_TAKEN|overlap|exclusion/i.test(msg)) {
         showError('Это время только что заняли. Выберите другое.');
         await refreshSlots();

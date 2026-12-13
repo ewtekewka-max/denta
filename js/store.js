@@ -97,7 +97,7 @@ const AKTISH = (() => {
     addressNote: 'цокольный этаж · Октябрьский район',
     city: 'Бишкек, 720005',
     mapUrl: 'https://2gis.kg/bishkek/search/%D0%90%D0%B1%D0%B4%D1%80%D0%B0%D1%85%D0%BC%D0%B0%D0%BD%D0%BE%D0%B2%D0%B0%20307',
-    hoursWeek: 'Пн–Сб: 09:00 – 19:00',
+    hoursWeek: 'Пн–Пт: 09:00 – 19:00 · Сб: 10:00 – 18:00',
     hoursSun: 'Воскресенье — выходной'
   };
 
@@ -133,6 +133,21 @@ const AKTISH = (() => {
       const r = Math.random() * 16 | 0;
       return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
     });
+  }
+  /* 0 = воскресенье, 6 = суббота */
+  function dayOfWeek(isoDate) {
+    if (!isoDate) return null;
+    return new Date(String(isoDate).slice(0, 10) + 'T00:00:00').getDay();
+  }
+  function isClosedDay(isoDate) { return dayOfWeek(isoDate) === 0; }
+  /* ближайший день, когда клиника принимает (сегодня или позже) */
+  function nextOpenDay(isoDate) {
+    let iso = isoDate || todayISO();
+    for (let i = 0; i < 8; i++) {
+      if (!isClosedDay(iso)) return iso;
+      iso = addDaysISO(1, iso);
+    }
+    return iso;
   }
   function todayISO() {
     const d = new Date();
@@ -230,7 +245,7 @@ const AKTISH = (() => {
     workEnd: (r.work_end || '19:00').slice(0, 5),
     lunchStart: r.lunch_start ? String(r.lunch_start).slice(0, 5) : '',
     lunchEnd: r.lunch_end ? String(r.lunch_end).slice(0, 5) : '',
-    slotStep: r.slot_step || 30
+    slotStep: r.slot_step || 60
   });
   const mapWork = (r) => ({
     id: r.id, title: r.title || '', category: r.category || '', desc: r.description || '',
@@ -246,7 +261,10 @@ const AKTISH = (() => {
   const mapVisit = (r) => ({
     id: r.id, date: r.visit_date, doctor: r.doctor_id, tooth: r.tooth || '',
     complaint: r.complaint || '', diagnosis: r.diagnosis || '',
-    treatment: r.treatment || '', sum: r.amount || ''
+    treatment: r.treatment || '',
+    /* в базе число, в карточке — «3 500 сом» */
+    sum: r.amount == null ? '' : (Number(r.amount) || 0).toLocaleString('ru-RU') + ' сом',
+    sumValue: Number(r.amount) || 0
   });
   const mapPatient = (r) => ({
     id: r.id, name: r.full_name || '', phone: r.phone || '', birth: r.birth || '',
@@ -306,6 +324,7 @@ const AKTISH = (() => {
     cache.appointments = (appts || []).map(mapAppt);
     cache.patients = (pats || []).map(mapPatient);
     try { await loadBlocks(); } catch (e) { cache.blocks = []; }
+    try { await loadBusy(); } catch (e) { cache.busy = []; }
   }
 
   /* ---------------- авторизация ---------------- */
@@ -520,7 +539,7 @@ const AKTISH = (() => {
     if ('workEnd' in p) r.work_end = p.workEnd || '19:00';
     if ('lunchStart' in p) r.lunch_start = p.lunchStart || null;
     if ('lunchEnd' in p) r.lunch_end = p.lunchEnd || null;
-    if ('slotStep' in p) r.slot_step = Number(p.slotStep) || 30;
+    if ('slotStep' in p) r.slot_step = Number(p.slotStep) || 60;
     return r;
   };
   const rowWork = (p) => {
@@ -564,7 +583,12 @@ const AKTISH = (() => {
     visit_date: v.date || todayISO(),
     tooth: v.tooth || null, complaint: v.complaint || null,
     diagnosis: v.diagnosis || null, treatment: v.treatment || null,
-    amount: v.sum || null
+    /* amount в базе — numeric(12,2). Принимаем и «3 500 сом», и 3500, и 3500.50 */
+    amount: (function () {
+      if (v.sum === '' || v.sum == null) return null;
+      const n = Number(String(v.sum).replace(/[^\d.,]/g, '').replace(',', '.'));
+      return isFinite(n) && n > 0 ? n : null;
+    })()
   });
 
   /* ----- врачи ----- */
@@ -664,9 +688,16 @@ const AKTISH = (() => {
     if (!CLOUD) { lsWrite(K.appts, cache.appointments); return cache.appointments; }
 
     try {
-      await rest('appointments?id=eq.' + id, {
-        method: 'PATCH', body: rowAppt(patch), prefer: 'return=minimal', what: 'Запись'
+      /* return=representation нужен, чтобы отличить «нет прав» от «сохранилось».
+         RLS на UPDATE не бросает ошибку — он просто не находит строк,
+         и без этой проверки кабинет показывал успех при нуле изменённых строк. */
+      const rows = await rest('appointments?id=eq.' + id, {
+        method: 'PATCH', body: rowAppt(patch), prefer: 'return=representation', what: 'Запись'
       });
+
+      if (Array.isArray(rows) && rows.length === 0) {
+        throw new Error('Запись не изменилась: нет прав на эту запись (она без врача или закреплена за другим). Примените миграцию 005.');
+      }
     } catch (e) {
       cache.appointments = prev;
       fail(e);
@@ -798,6 +829,8 @@ const AKTISH = (() => {
 
   /* Слоты считает база: free_slots(врач, дата). В демо — локально. */
   async function freeSlots(doctorId, isoDate) {
+    /* воскресенье — выходной, спрашивать базу незачем */
+    if (isClosedDay(isoDate)) return [];
     if (!CLOUD) return localFreeSlots(doctorId, isoDate);
     if (!doctorId || !isoDate) return [];
     try {
@@ -819,10 +852,20 @@ const AKTISH = (() => {
   }
 
   function localFreeSlots(doctorId, isoDate) {
+    const dow = dayOfWeek(isoDate);
+    if (dow === 0) return [];                       // воскресенье закрыто
+
     const d = getDoctor(doctorId) || {};
-    const step = d.slotStep || 30;
-    const start = toMin(d.workStart || '09:00');
-    const end = toMin(d.workEnd || '19:00');
+    const step = d.slotStep || 60;
+    let start = toMin(d.workStart || '09:00');
+    let end = toMin(d.workEnd || '19:00');
+
+    /* суббота: с 10:00, последняя запись в 17:00, приём до 18:00 */
+    const SAT_FROM = 10 * 60, SAT_LAST_START = 17 * 60, SAT_UNTIL = 18 * 60;
+    if (dow === 6) {
+      start = Math.max(start, SAT_FROM);
+      end = Math.min(end, SAT_UNTIL);
+    }
     const lunchS = d.lunchStart ? toMin(d.lunchStart) : null;
     const lunchE = d.lunchEnd ? toMin(d.lunchEnd) : null;
 
@@ -840,10 +883,68 @@ const AKTISH = (() => {
     const out = [];
 
     for (let t = start; t + step <= end; t += step) {
+      if (dow === 6 && t > SAT_LAST_START) break;
       if (isToday && t <= nowMin) continue;
       if (lunchS !== null && lunchE !== null && t < lunchE && t + step > lunchS) continue;
       const clash = busy.some(([bs, be]) => t < be && t + step > bs);
       if (!clash) out.push(fromMin(t));
+    }
+    return out;
+  }
+
+  /* Все слоты дня с пометкой состояния: free / taken / lunch / past.
+     Нужно, чтобы занятое время не исчезало из формы, а было видно как «занято». */
+  async function daySlots(doctorId, isoDate) {
+    if (isClosedDay(isoDate)) return [];
+    if (!CLOUD) return localDaySlots(doctorId, isoDate);
+    if (!doctorId || !isoDate) return [];
+    try {
+      const rows = await rpc('day_slots', { p_doctor: doctorId, p_date: isoDate });
+      return (rows || []).map(r => ({
+        time: String(r.slot_time).slice(0, 5),
+        state: r.slot_state || 'free'
+      }));
+    } catch (e) {
+      // миграция 010 не применена — считаем по графику, занятость из кэша
+      return localDaySlots(doctorId, isoDate);
+    }
+  }
+
+  function localDaySlots(doctorId, isoDate) {
+    const dow = dayOfWeek(isoDate);
+    if (dow === 0) return [];
+
+    const d = getDoctor(doctorId) || {};
+    const step = d.slotStep || 60;
+    let start = toMin(d.workStart || '09:00');
+    let end = toMin(d.workEnd || '19:00');
+    if (dow === 6) { start = Math.max(start, 600); end = Math.min(end, 1080); }
+
+    const lunchS = d.lunchStart ? toMin(d.lunchStart) : null;
+    const lunchE = d.lunchEnd ? toMin(d.lunchEnd) : null;
+
+    const busy = cache.appointments
+      .filter(a => a.doctor === doctorId && a.date === isoDate && a.status !== 'cancel')
+      .map(a => [toMin(a.time), toMin(a.time) + (a.duration || 60)]);
+
+    (cache.blocks || [])
+      .filter(b => b.doctor === doctorId && b.date === isoDate)
+      .forEach(b => busy.push([toMin(b.start), toMin(b.end)]));
+
+    const now = new Date();
+    const isToday = isoDate === todayISO();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const out = [];
+
+    for (let t = start; t + step <= end; t += step) {
+      if (dow === 6 && t > 17 * 60) break;
+      const time = fromMin(t);
+      if (isToday && t <= nowMin) { out.push({ time, state: 'past' }); continue; }
+      if (lunchS !== null && lunchE !== null && t < lunchE && t + step > lunchS) {
+        out.push({ time, state: 'lunch' }); continue;
+      }
+      const clash = busy.some(([bs, be]) => t < be && t + step > bs);
+      out.push({ time, state: clash ? 'taken' : 'free' });
     }
     return out;
   }
@@ -858,6 +959,19 @@ const AKTISH = (() => {
       const rows = await rpc('doctor_busy', { p_doctor: doctorId, p_date: isoDate });
       return (rows || []).map(r => String(r.s || r).slice(0, 5));
     } catch (e) { return []; }
+  }
+
+  /* ---------------- занятость коллег (без личных данных) ---------------- */
+  /* Врач больше не читает чужие записи целиком — только время из представления
+     appointments_busy, где нет имени, телефона и жалоб. */
+  async function loadBusy() {
+    if (!CLOUD || !session) { cache.busy = []; return; }
+    const rows = await rest('appointments_busy?select=doctor_id,date,time,status');
+    cache.busy = (rows || []).map(b => ({
+      doctor: b.doctor_id, date: b.date,
+      time: String(b.time || '').slice(0, 5), status: b.status
+    }));
+    return cache.busy;
   }
 
   /* ---------------- блокировки графика ---------------- */
@@ -1039,10 +1153,13 @@ const AKTISH = (() => {
     get me() { return me; },
     get isAuthed() { return !!me; },
     isAdmin: () => !!(me && me.role === 'admin'),
+    /* календарь: воскресенье закрыто */
+    dayOfWeek, isClosedDay, nextOpenDay,
     currentDoctor: () => (me && me.doctor) ? me.doctor : null,
     /* время и слоты */
-    freeSlots, busySlots, loadBlocks, addBlock, removeBlock,
+    freeSlots, busySlots, daySlots, loadBlocks, addBlock, removeBlock,
     get BLOCKS() { return (cache.blocks || []).slice(); },
+    get BUSY() { return (cache.busy || []).slice(); },
     /* самообслуживание пациента */
     appointmentByToken, cancelByToken, rescheduleByToken,
     /* подтверждение номера и уведомления */

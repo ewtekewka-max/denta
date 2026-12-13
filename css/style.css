@@ -85,7 +85,7 @@ input,select,textarea{font:inherit;color:inherit}
 }
 .hero--photo > .container{position:relative;z-index:1}
 .hero--photo h1{color:#fff;text-wrap:balance}
-.hero--photo p.lead{color:rgba(255,255,255,.84)}
+.hero--photo p.lead{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.45)}
 .hero--photo .eyebrow{background:rgba(255,255,255,.14);color:#dff3ec;backdrop-filter:blur(6px)}
 .hero--photo .fact{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2);backdrop-filter:blur(8px)}
 .hero--photo .fact b{color:#fff}
@@ -102,7 +102,9 @@ input,select,textarea{font:inherit;color:inherit}
 .hero--photo .hero-card::after{background:rgba(14,124,104,.08)}
 .hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:clamp(24px,4vw,56px);align-items:center}
 .eyebrow{display:inline-flex;align-items:center;gap:8px;background:var(--brand-soft);color:var(--brand-dark);padding:6px 12px;border-radius:999px;font-size:.8rem;font-weight:600;margin-bottom:18px}
-.hero p.lead{font-size:clamp(1rem,1.4vw,1.15rem);color:var(--muted);margin-top:16px;max-width:46ch}
+.hero p.lead{font-size:clamp(1rem,1.4vw,1.15rem);margin-top:16px;max-width:46ch}
+/* вне фото-героя подзаголовок остаётся серым (раньше правило перебивало белый на фото) */
+.hero:not(.hero--photo) p.lead{color:var(--muted)}
 .hero-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
 .hero-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:34px;max-width:460px}
 .fact{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
@@ -214,6 +216,20 @@ a.contact-row:hover b{color:var(--brand-dark)}
 .field textarea{resize:vertical;min-height:78px}
 .field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .form-note{font-size:.78rem;color:var(--muted);margin-top:2px}
+/* сетка времени: занятое время видно, но недоступно */
+.slot-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.slot{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:78px;border:1px solid var(--line);background:#fbfdfc;border-radius:10px;padding:8px 12px;cursor:pointer;font-size:.9rem;line-height:1.2;font-weight:600;color:var(--ink);transition:border-color .15s ease,background .15s ease}
+.slot:hover:not(:disabled){border-color:var(--brand)}
+.slot.is-picked{background:var(--brand);border-color:var(--brand);color:#fff}
+.slot:disabled{cursor:not-allowed;opacity:1}
+.slot em{font-style:normal;font-size:.6rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.slot--taken{background:#f4f6f5;border-color:#e3e9e7;color:#8a9995}
+.slot--taken em{color:#a33c34}
+.slot--lunch{background:#f8f5ee;border-color:#ece3cd;color:#8a7a55}
+.slot--lunch em{color:#8a7a55}
+.slot--past{background:#f6f7f7;border-color:#eceeed;color:#b3bebb}
+.slot--past em{color:#b3bebb}
+.slot-empty{margin:0;color:var(--muted);font-size:.88rem}
 .success{display:none;text-align:center;padding:10px 4px}
 .success.is-visible{display:block}
 .success-mark{width:56px;height:56px;border-radius:50%;background:var(--brand-soft);color:var(--brand-dark);display:grid;place-items:center;margin:0 auto 14px;font-size:1.5rem}
@@ -398,3 +414,62 @@ a.contact-row:hover b{color:var(--brand-dark)}
   padding:10px 12px;font-weight:600;color:var(--ink);
 }
 .field-static small{font-weight:400;color:var(--muted);font-size:.78rem}
+
+
+/* ============================================================
+   Мобильная доработка кабинета
+   Проблема была такая: .list-item — flex в одну строку, и блок
+   кнопок отжимал .li-body в ноль. На узком экране текст записи
+   не читался вовсе. Теперь кнопки уходят на свою строку.
+   ============================================================ */
+@media (max-width:720px){
+  /* строка записи: время и текст сверху, кнопки — отдельной строкой */
+  .list-item{flex-wrap:wrap;align-items:flex-start;row-gap:8px;overflow-wrap:anywhere}
+  .list-item .time{width:52px;padding-top:1px}
+  .list-item .li-body{flex:1 1 140px;min-width:0}
+  .list-item .alert-actions{flex:1 1 100%;margin-top:2px;gap:6px}
+  .list-item .alert-actions .btn,
+  .list-item .alert-actions .tab{flex:1 1 0;min-width:0;padding:9px 6px;font-size:.8rem;white-space:normal;line-height:1.15;text-align:center}
+  .list-item .status{flex:none}
+
+  /* уведомления в обзоре — та же причина */
+  .alert{flex-wrap:wrap;row-gap:8px}
+  .alert .alert-body{flex:1 1 140px;min-width:0}
+  .alert .alert-actions{flex:1 1 100%}
+  .alert .alert-actions .btn{flex:1 1 0;min-width:0;padding:9px 6px;font-size:.8rem;white-space:normal}
+
+  /* шапка панели: фильтры и кнопка добавления на всю ширину */
+  .panel-head{gap:10px}
+  .panel-head > div{width:100%;display:flex;gap:8px;flex-wrap:wrap}
+  .panel-head > div .btn,
+  .panel-head > div .tab{flex:1 1 auto;justify-content:center}
+
+  /* вкладки прокручиваются пальцем, полоса прокрутки не мешает */
+  .tabs{-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:12px}
+  .tabs::-webkit-scrollbar{display:none}
+
+  /* нижняя панель кнопок в формах */
+  .save-bar{justify-content:stretch}
+  .save-bar .btn{flex:1 1 auto}
+
+  /* админка: строки тоже переносятся */
+  .admin-row{flex-wrap:wrap}
+  .admin-row .ar-actions{flex:1 1 100%}
+  .admin-row .ar-actions .btn{flex:1 1 auto}
+
+  /* шапка кабинета */
+  .app-header-inner{gap:10px}
+  .app-user{gap:8px}
+
+  /* карточка визита: подписи над значениями */
+  .visit dl div{grid-template-columns:1fr;gap:0}
+
+  /* сетка слотов — крупнее для пальца */
+  .slot{min-width:72px;padding:9px 10px;font-size:.88rem}
+}
+
+@media (max-width:420px){
+  .list-item .alert-actions .btn{padding:8px 4px;font-size:.75rem}
+  .list-item .time{width:46px;font-size:.86rem}
+  .panel-head h3{font-size:.95rem}
+}
