@@ -640,16 +640,16 @@ const AKTISH = (() => {
     const svc = cache.services.find(x => x.name === appt.service);
     if (svc && svc.duration) body.duration_min = svc.duration;
 
-    // return=representation нужен, чтобы получить public_token для ссылки пациента
-    const rows = await rest('appointments', {
-      method: 'POST', body, prefer: 'return=representation', what: 'Заявка'
+    /* Токен генерируем сами и отправляем в теле — тогда ответ строкой не нужен.
+       return=representation требует SELECT-политики для роли anon,
+       а её нет (appointments_staff_read выдана только authenticated),
+       и Postgres отвечал 42501 «new row violates row-level security policy». */
+    body.public_token = appt.token;
+
+    await rest('appointments', {
+      method: 'POST', body, prefer: 'return=minimal', what: 'Заявка'
     });
 
-    const row = rows && rows[0];
-    if (row) {
-      appt.id = row.id || appt.id;
-      appt.token = row.public_token || appt.token;
-    }
     cache.appointments.push(appt);
     return appt;
   }
