@@ -348,8 +348,27 @@
         showError('Это время только что заняли. Выберите другое.');
         await refreshSlots();
       } else {
-        showError('Не удалось отправить заявку. Позвоните нам — примем по телефону.');
-        console.error(err);
+        /* Достаём причину из ответа Supabase: {code, message, details, hint}.
+           Без этого любая незнакомая ошибка превращалась в одну общую фразу. */
+        let j = {};
+        const jm = msg.match(/\{[\s\S]*\}/);
+        if (jm) { try { j = JSON.parse(jm[0]); } catch (e) {} }
+
+        const hintMap = {
+          BOOKING_LIMIT:     'На этом номере уже 2 активные записи. Отмените одну, чтобы записаться снова.',
+          DUPLICATE_BOOKING: 'На эту дату у вас уже есть запись.',
+          TOO_FAR:           'Записаться можно не дальше 30 дней вперёд.',
+          PAST_DATE:         'Эта дата уже прошла.'
+        };
+
+        if (hintMap[j.hint]) {
+          showError(hintMap[j.hint]);
+        } else if (j.message) {
+          showError(j.message + (j.code ? ' [' + j.code + ']' : ''));
+        } else {
+          showError('Не удалось отправить заявку. Позвоните нам — примем по телефону.');
+        }
+        console.error('booking failed', { code: j.code, hint: j.hint, message: j.message, raw: msg });
       }
       return;
     }
