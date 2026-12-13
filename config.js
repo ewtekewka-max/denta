@@ -19,7 +19,7 @@
 
 window.SUPABASE = {
   url: 'https://lpphcqlpvwgeqxtivehm.supabase.co',
-  anonKey: 'sb_publishable_OOFk-8byEmoz7_dMTwAHbQ_3XfRsf36'   /* ← сюда ключ sb_publishable_... */
+  anonKey: ''   /* ← сюда ключ sb_publishable_... */
 };
 
 
