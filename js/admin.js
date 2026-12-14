@@ -7,7 +7,10 @@
   const state = {
     route: 'doctors',
     editing: null,        // {type:'doctor'|'work', id}
-    pendingImages: {}     // ключ поля → ссылка на фото
+    pendingImages: {},    // ключ поля → ссылка на фото
+    bkDate: '',           // вкладка «Записи»: выбранный день
+    bkDoctor: '',         // '' | 'any' | id врача
+    bkTime: ''            // выбранный слот
   };
 
   const $ = (sel, root) => (root || document).querySelector(sel);
@@ -107,7 +110,11 @@
     document.querySelectorAll('[data-tab]').forEach(t => {
       t.classList.toggle('is-active', t.getAttribute('data-tab') === state.route);
     });
-    view.innerHTML = state.route === 'works' ? renderWorks() : renderDoctors();
+    if (state.route === 'works')        view.innerHTML = renderWorks();
+    else if (state.route === 'bookings') view.innerHTML = renderBookings();
+    else                                 view.innerHTML = renderDoctors();
+
+    if (state.route === 'bookings') refreshBkSlots();
   }
 
   function storageBlock() {
@@ -279,6 +286,154 @@
   }
 
   /* ---------- врач: форма ---------- */
+  /* ---------------- записи: расписание и запись по звонку ---------------- */
+
+  const STATUS_WORD = {
+    new:       '<span class="status status--new">новая</span>',
+    confirmed: '<span class="status status--confirmed">подтверждена</span>',
+    done:      '<span class="status status--done">пришёл</span>',
+    cancel:    '<span class="status status--cancel">отменена</span>'
+  };
+
+  function activeDoctors() {
+    return AKTISH.getDoctors().filter(d => d.active !== false);
+  }
+
+  function renderBookings() {
+    const today = AKTISH.todayISO();
+    const date  = state.bkDate || AKTISH.nextOpenDay(today);
+    const docs  = activeDoctors();
+
+    if (!state.bkDoctor) state.bkDoctor = docs[0] ? docs[0].id : 'any';
+    if (!state.bkDate)   state.bkDate = date;
+
+    const appts = AKTISH.getAppointments()
+      .filter(a => a.date === date && a.status !== 'cancel')
+      .sort((a, b) => String(a.time).localeCompare(String(b.time)));
+
+    const rows = appts.length ? appts.map(a => `
+      <div class="list-item">
+        <div class="time">${esc(a.time)}</div>
+        <div class="li-body">
+          <b>${esc(a.name)} ${STATUS_WORD[a.status] || ''}${!a.doctor ? ' <span class="flag flag--pool">любой врач</span>' : ''}</b>
+          <span>${esc(a.service || '')} · ${a.doctor ? esc(AKTISH.doctorName(a.doctor)) : 'врач не назначен'} · ${esc(a.phone)}</span>
+        </div>
+        <div class="alert-actions">
+          ${!a.doctor ? `
+            <select data-bk-pick="${a.id}" class="mini-select">
+              ${docs.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}
+            </select>
+            <button class="btn btn--soft btn--sm" data-action="bk-assign" data-id="${a.id}">Назначить</button>` : ''}
+          <button class="btn btn--danger btn--sm" data-action="bk-cancel" data-id="${a.id}">Отменить</button>
+        </div>
+      </div>`).join('') : '<div class="empty">На этот день записей нет.</div>';
+
+    const picked = state.bkTime
+      ? `<span class="flag flag--ok">выбрано ${esc(state.bkTime)}</span>`
+      : '<span class="muted small">время не выбрано</span>';
+
+    return `
+      <section class="panel">
+        <div class="panel-head">
+          <h3>Записать пациента</h3>
+          <span class="count">${appts.length} на день</span>
+        </div>
+
+        <div class="field-row">
+          <div class="field"><label>Дата</label>
+            <input id="bkDate" type="date" value="${date}" min="${today}" max="${AKTISH.addDaysISO(30)}">
+          </div>
+          <div class="field"><label>Врач</label>
+            <select id="bkDoctor">
+              <option value="any" ${state.bkDoctor === 'any' ? 'selected' : ''}>Любой свободный</option>
+              ${docs.map(d => `<option value="${esc(d.id)}" ${d.id === state.bkDoctor ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div style="margin:14px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="muted small">Свободное время — нажмите, чтобы выбрать</span>
+          ${picked}
+        </div>
+        <div id="bkSlots" class="slot-grid"><p class="slot-empty">Загружаю…</p></div>
+
+        <form id="bkForm" style="background:#fbfdfc;border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:16px">
+          <input type="hidden" name="time" value="${esc(state.bkTime)}">
+          <div class="field-row">
+            <div class="field"><label>Имя пациента</label><input name="name" required placeholder="Как обращаться"></div>
+            <div class="field"><label>Телефон</label><input name="phone" required placeholder="+996 ___ ___ ___"></div>
+          </div>
+          <div class="field-row">
+            <div class="field"><label>Услуга</label>
+              <select name="service">${AKTISH.SERVICES.map(x => `<option>${esc(x)}</option>`).join('')}</select>
+            </div>
+            <div class="field"><label>Комментарий</label><input name="comment" placeholder="Что беспокоит"></div>
+          </div>
+          <div class="save-bar">
+            <button type="submit" class="btn btn--primary btn--sm">Записать</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h3>Записи на ${AKTISH.formatDate(date)}</h3>
+          <span class="count">${appts.length}</span>
+        </div>
+        ${rows}
+      </section>`;
+  }
+
+  /* свободные слоты выбранного дня; для «любого» — объединение по врачам */
+  async function refreshBkSlots() {
+    const holder = document.getElementById('bkSlots');
+    if (!holder) return;
+
+    const date  = state.bkDate || AKTISH.nextOpenDay(AKTISH.todayISO());
+    const who   = state.bkDoctor || 'any';
+    let slots = [];
+
+    try {
+      if (who === 'any') {
+        const sets = await Promise.all(activeDoctors().map(d => AKTISH.daySlots(d.id, date)));
+        const byTime = new Map();
+        sets.forEach(list => (list || []).forEach(sl => {
+          const cur = byTime.get(sl.time);
+          if (!cur || (cur.state !== 'free' && sl.state === 'free')) byTime.set(sl.time, sl);
+        }));
+        slots = Array.from(byTime.values());
+      } else {
+        slots = await AKTISH.daySlots(who, date) || [];
+      }
+    } catch (e) {
+      console.warn('слоты', e);
+      slots = [];
+    }
+
+    const free = slots.filter(sl => sl.state === 'free')
+      .sort((a, b) => a.time.localeCompare(b.time));
+
+    if (!free.length) {
+      holder.innerHTML = '<p class="slot-empty">Свободного времени нет — выберите другой день или врача.</p>';
+      return;
+    }
+
+    holder.innerHTML = free.map(sl =>
+      `<button type="button" class="slot" data-bk-slot="${sl.time}"><span>${sl.time}</span></button>`
+    ).join('');
+
+    holder.querySelectorAll('[data-bk-slot]').forEach(btn => {
+      if (btn.dataset.bkSlot === state.bkTime) btn.classList.add('is-picked');
+      btn.addEventListener('click', () => {
+        state.bkTime = btn.dataset.bkSlot;
+        holder.querySelectorAll('.slot').forEach(x => x.classList.remove('is-picked'));
+        btn.classList.add('is-picked');
+        const hidden = document.querySelector('#bkForm [name=time]');
+        if (hidden) hidden.value = state.bkTime;
+      });
+    });
+  }
+
   function openDoctorForm(id) {
     const editing = !!id;
     const d = editing ? AKTISH.getDoctor(id) : {};
@@ -390,6 +545,31 @@
         render();
         break;
       }
+      case 'bk-assign': {
+        const sel = document.querySelector(`[data-bk-pick="${id}"]`);
+        const doctor = sel ? sel.value : '';
+        if (!doctor) { toast('Выберите врача'); return; }
+        el.disabled = true;
+        AKTISH.assignAppointment(id, doctor).then(r => {
+          if (r && r.ok) toast('Врач назначен');
+          else if (r && r.reason === 'busy') toast('У этого врача время уже занято');
+          else toast('Не удалось назначить');
+          render();
+        }).catch(() => { el.disabled = false; render(); });
+        break;
+      }
+      case 'bk-cancel': {
+        const why = prompt('Почему отменяем? (можно оставить пустым)', '');
+        if (why === null) return;
+        el.disabled = true;
+        AKTISH.cancelBooking(id, why).then(r => {
+          if (r && r.ok) toast('Запись отменена');
+          else if (r && r.reason === 'done') toast('Приём уже прошёл');
+          else toast('Не удалось отменить');
+          render();
+        }).catch(() => { el.disabled = false; render(); });
+        break;
+      }
       case 'add-work': openWorkForm(null); break;
       case 'edit-work': openWorkForm(id); break;
       case 'toggle-work': {
@@ -409,7 +589,20 @@
     }
   });
 
-  document.addEventListener('submit', (e) => {
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'bkDate') {
+      state.bkDate = e.target.value;
+      state.bkTime = '';
+      render();
+    }
+    if (e.target.id === 'bkDoctor') {
+      state.bkDoctor = e.target.value;
+      state.bkTime = '';
+      render();
+    }
+  });
+
+  document.addEventListener('submit', async (e) => {
     const form = e.target;
     const v = (n) => {
       const el = form.elements[n];
@@ -419,6 +612,39 @@
       const el = form.elements[n];
       return el ? !!el.checked : true;
     };
+
+    if (form.id === 'bkForm') {
+      e.preventDefault();
+      const time = v('time') || state.bkTime;
+      if (!time) { toast('Сначала выберите свободное время'); return; }
+
+      const btn = form.querySelector('button[type=submit]');
+      if (btn) btn.disabled = true;
+
+      const pool = state.bkDoctor === 'any';
+      try {
+        await AKTISH.addAppointment({
+          name: v('name'),
+          phone: v('phone'),
+          doctor: pool ? null : state.bkDoctor,
+          service: v('service'),
+          date: state.bkDate || AKTISH.nextOpenDay(AKTISH.todayISO()),
+          time: time,
+          comment: v('comment'),
+          status: pool ? 'new' : 'confirmed',
+          source: 'admin'
+        });
+        toast(pool ? 'Записано — примет любой свободный врач' : 'Пациент записан');
+        state.bkTime = '';
+        render();
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        const msg = String(err && err.message || '');
+        if (/занят|SLOT_TAKEN|duplicate/i.test(msg)) toast('Это время уже занято — выберите другое');
+        else toast('Не удалось записать: ' + msg.slice(0, 80));
+      }
+      return;
+    }
 
     if (form.id === 'docForm') {
       e.preventDefault();

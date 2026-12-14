@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Моя запись — Стоматология</title>
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="css/style.css?v=3">
+<link rel="stylesheet" href="css/style.css?v=6">
 <style>
   .my-wrap{max-width:640px;margin:0 auto;padding:40px 20px 80px}
   .my-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow-sm)}
@@ -47,8 +47,8 @@
   </p>
 </div>
 
-<script src="js/config.js?v=3"></script>
-<script src="js/store.js?v=3"></script>
+<script src="js/config.js?v=6"></script>
+<script src="js/store.js?v=6"></script>
 <script>
 (function () {
   const card = document.getElementById('card');
@@ -101,7 +101,7 @@
       <div class="my-row"><span>Статус</span><span class="badge badge--${st[1]}">${st[0]}</span></div>
       <div class="my-row"><span>Дата</span><span>${esc(longDate(appt.date))}</span></div>
       <div class="my-row"><span>Время</span><span>${esc(String(appt.time).slice(0,5))}</span></div>
-      <div class="my-row"><span>Врач</span><span>${esc(appt.doctorName)}</span></div>
+      <div class="my-row"><span>Врач</span><span>${appt.doctorName ? esc(appt.doctorName) : 'Любой свободный — ещё не назначен'}</span></div>
       <div class="my-row"><span>Услуга</span><span>${esc(appt.service || '—')}</span></div>
       ${appt.comment ? `<div class="my-row"><span>Комментарий</span><span>${esc(appt.comment)}</span></div>` : ''}
 

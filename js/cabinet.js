@@ -11,7 +11,8 @@
     apptFormOpen: false,
     patientFormOpen: false,
     editPatient: false,
-    visitFormOpen: false
+    visitFormOpen: false,
+    prefill: null        // имя/телефон при создании карточки из записи
   };
 
   const $ = (sel, root) => (root || document).querySelector(sel);
@@ -157,13 +158,22 @@
   /* ---------------- данные ---------------- */
   function myAppointments() {
     const all = AKTISH.getAppointments();
-    return state.apptFilter === 'all' ? all : all.filter(a => a.doctor === state.doctor.id);
+    if (state.apptFilter === 'all') return all;
+    /* к «моим» добавляем заявки без врача — их может принять любой */
+    return all.filter(a => a.doctor === state.doctor.id || !a.doctor);
   }
 
   function patientByPhone(phone) {
     const d = digits(phone);
     if (d.length < 6) return null;
     return AKTISH.getPatients().find(p => digits(p.phone).slice(-9) === d.slice(-9)) || null;
+  }
+
+  /* Метка рядом с именем: сразу видно, есть ли у пациента карточка. */
+  function cardFlag(card) {
+    return card
+      ? `<span class="flag flag--ok">карточка</span>`
+      : `<span class="flag flag--none">нет карточки</span>`;
   }
 
   function matchesQuery(p, q) {
@@ -238,7 +248,9 @@
 
   /* ----- обзор ----- */
   function renderOverview() {
-    const list = AKTISH.getAppointments().filter(a => a.doctor === state.doctor.id);
+    /* «любой свободный» — общая заявка: её видит каждый врач */
+    const list = AKTISH.getAppointments()
+      .filter(a => a.doctor === state.doctor.id || !a.doctor);
     const today = AKTISH.todayISO();
     const todays = list.filter(a => a.date === today && a.status !== 'cancel').sort(byTime);
     const notifications = buildNotifications(list);
@@ -279,13 +291,14 @@
 
     const todayHtml = todays.length
       ? todays.map(a => {
-          const p = patientByPhone(a.phone);
+          const p = AKTISH.cardFor(a.phone);
           return `
           <div class="list-item">
             <div class="time">${esc(a.time)}</div>
             <div class="li-body">
-              <b>${esc(a.name)}</b>
-              <span>${esc(a.service)} · ${esc(a.phone)}${p ? ' · есть карточка' : ''}</span>
+              <b><button type="button" class="li-name" data-action="open-card" data-id="${a.id}"
+                   title="${p ? 'Открыть карточку пациента' : 'Карточки ещё нет — создать'}">${esc(a.name)}</button>${cardFlag(p)}</b>
+              <span>${esc(a.service)} · ${esc(a.phone)}</span>
             </div>
             ${statusBadge(a.status)}
             <div class="alert-actions">
@@ -456,20 +469,26 @@
           <h3>${AKTISH.humanDay(date)} <span class="count">${AKTISH.formatDate(date)}</span></h3>
           <span class="count">${groups[date].length} зап.</span>
         </div>
-        ${groups[date].sort(byTime).map(a => `
+        ${groups[date].sort(byTime).map(a => {
+          const card = AKTISH.cardFor(a.phone);
+          const pool = !a.doctor;
+          return `
           <div class="list-item">
             <div class="time">${esc(a.time)}</div>
             <div class="li-body">
-              <b>${esc(a.name)} ${statusBadge(a.status)}</b>
-              <span>${esc(a.service)} · ${esc(AKTISH.doctorName(a.doctor))} · ${esc(a.phone)}${a.comment ? ' · ' + esc(a.comment) : ''}</span>
+              <b><button type="button" class="li-name" data-action="open-card" data-id="${a.id}"
+                   title="${card ? 'Открыть карточку пациента' : 'Карточки ещё нет — создать'}">${esc(a.name)}</button> ${statusBadge(a.status)}${pool ? '<span class="flag flag--pool">любой врач</span>' : ''}${cardFlag(card)}</b>
+              <span>${esc(a.service)} · ${pool ? 'врач не назначен' : esc(AKTISH.doctorName(a.doctor))} · ${esc(a.phone)}${a.comment ? ' · ' + esc(a.comment) : ''}</span>
             </div>
             <div class="alert-actions">
-              ${a.status === 'new' ? `<button class="btn btn--soft btn--sm" data-action="confirm" data-id="${a.id}">Подтвердить</button>` : ''}
+              ${pool && a.status === 'new' ? `<button class="btn btn--soft btn--sm" data-action="claim" data-id="${a.id}">Принять</button>` : ''}
+              ${!pool && a.status === 'new' ? `<button class="btn btn--soft btn--sm" data-action="confirm" data-id="${a.id}">Подтвердить</button>` : ''}
               ${a.status === 'confirmed' ? `<button class="btn btn--soft btn--sm" data-action="done" data-id="${a.id}">Пришёл</button>` : ''}
               <button class="btn btn--ghost btn--sm" data-action="open-card" data-id="${a.id}">Карточка</button>
               <button class="btn btn--danger btn--sm" data-action="cancel" data-id="${a.id}">Отменить</button>
             </div>
-          </div>`).join('')}
+          </div>`;
+        }).join('')}
       </div>`).join('');
 
     return `
@@ -543,8 +562,8 @@
         ${state.patientFormOpen ? `
           <form id="newPatientForm" style="background:#fbfdfc;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px">
             <div class="field-row">
-              <div class="field"><label>Имя и фамилия</label><input name="name" required placeholder="ФИО пациента"></div>
-              <div class="field"><label>Телефон</label><input name="phone" required placeholder="+996 ___ ___ ___"></div>
+              <div class="field"><label>Имя и фамилия</label><input name="name" required placeholder="ФИО пациента" value="${esc((state.prefill || {}).name || '')}"></div>
+              <div class="field"><label>Телефон</label><input name="phone" required placeholder="+996 ___ ___ ___" value="${esc((state.prefill || {}).phone || '')}"></div>
             </div>
             <div class="field-row">
               <div class="field"><label>Дата рождения</label><input name="birth" type="date"></div>
@@ -678,7 +697,7 @@
   }
 
   /* ---------------- события ---------------- */
-  document.addEventListener('click', (e) => {
+  document.addEventListener('click', async (e) => {
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const action = el.getAttribute('data-action');
@@ -702,25 +721,64 @@
       case 'cancel': {
         if (!confirm('Отменить эту запись?')) return;
         el.disabled = true;
-        AKTISH.updateAppointment(id, { status: 'cancel' })
-          .then(() => { toast('Запись отменена'); render(); })
+        AKTISH.cancelBooking(id)
+          .then(r => {
+            if (r && r.ok) toast('Запись отменена');
+            else if (r && r.reason === 'done') toast('Приём уже прошёл — отменить нельзя');
+            else if (r && r.reason === 'forbidden') toast('Это не ваша запись');
+            else toast('Не удалось отменить');
+            render();
+          })
           .catch(() => { el.disabled = false; render(); });
+        break;
+      }
+      case 'claim': {
+        el.disabled = true;
+        try {
+          const r = await AKTISH.claimAppointment(id, state.doctor.id);
+          if (r && r.ok) {
+            toast(r.reason === 'already' ? 'Эта запись уже ваша' : 'Запись принята — она теперь ваша');
+          } else if (r && r.reason === 'taken') {
+            toast('Уже взял ' + (r.doctor || 'другой врач'));
+          } else if (r && r.reason === 'busy') {
+            toast('У вас это время занято — принять нельзя');
+          } else {
+            toast('Не удалось принять запись');
+          }
+        } catch (e) {
+          toast('Не удалось принять: ' + (e.message || ''));
+        }
+        render();
         break;
       }
       case 'open-card': {
         const appt = AKTISH.getAppointments().find(a => a.id === id);
         if (!appt) return;
-        let p = patientByPhone(appt.phone);
-        if (!p) {
-          if (!confirm(`Карточки для «${appt.name}» ещё нет. Создать?`)) return;
-          p = AKTISH.addPatient({
-            name: appt.name, phone: appt.phone, birth: '', allergy: '',
-            notes: 'Создано из записи ' + AKTISH.formatDate(appt.date) + ', ' + appt.time,
-            doctor: appt.doctor
-          });
-          toast('Карточка создана');
+
+        let p = AKTISH.cardFor(appt.phone);
+
+        /* карточки нет в памяти — спросим базу: её мог завести другой врач */
+        if (!p || !p.loaded) {
+          if (el && el.tagName === 'BUTTON') el.disabled = true;
+          try { p = await AKTISH.patientCard(appt.phone); } catch (e) { p = null; }
+          if (el && el.tagName === 'BUTTON') el.disabled = false;
         }
-        location.hash = '#/patient/' + p.id;
+
+        if (p && p.locked) {
+          toast('Карточка есть, но её ведёт другой врач');
+          break;
+        }
+
+        if (p) {
+          const target = '#/patient/' + p.id;
+          if (location.hash === target) render(); else location.hash = target;
+          break;
+        }
+
+        /* карточки нет — открываем форму с уже заполненным именем и телефоном */
+        state.prefill = { name: appt.name, phone: appt.phone };
+        state.patientFormOpen = true;
+        if (location.hash === '#/patients') render(); else location.hash = '#/patients';
         break;
       }
       case 'filter-mine': state.apptFilter = 'mine'; render(); break;
@@ -769,7 +827,7 @@
     }
   });
 
-  document.addEventListener('submit', (e) => {
+  document.addEventListener('submit', async (e) => {
     const form = e.target;
     const v = (n) => {
       const el = form.elements[n];
@@ -790,14 +848,24 @@
 
     if (form.id === 'newPatientForm') {
       e.preventDefault();
-      const p = AKTISH.addPatient({
-        name: v('name'), phone: v('phone'),
-        birth: v('birth'), allergy: v('allergy'),
-        notes: v('notes'), doctor: state.doctor.id
-      });
-      state.patientFormOpen = false;
-      toast('Карточка создана');
-      location.hash = '#/patient/' + p.id;
+      const btn = form.querySelector('button[type=submit]');
+      if (btn) btn.disabled = true;
+      try {
+        const existed = !!AKTISH.findPatientByPhone(v('phone'));
+        const p = await AKTISH.addPatient({
+          name: v('name'), phone: v('phone'),
+          birth: v('birth'), allergy: v('allergy'),
+          notes: v('notes'), doctor: state.doctor.id
+        });
+        state.patientFormOpen = false;
+        state.prefill = null;
+        toast(existed ? 'Такой пациент уже есть — открываю его карточку' : 'Карточка создана');
+        const target = '#/patient/' + p.id;
+        if (location.hash === target) render(); else location.hash = target;
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        toast('Не удалось создать карточку: ' + (err.message || ''));
+      }
     }
 
     if (form.id === 'editPatientForm') {

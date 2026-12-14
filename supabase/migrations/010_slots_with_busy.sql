@@ -1,17 +1,30 @@
 -- ============================================================
---  Миграция 010
+--  Миграция 010 (исправлена)
 --  Все слоты дня с пометкой: свободно / занято / обед / прошло.
 --
---  Зачем: раньше занятое время просто исчезало из списка, и пациент
---  не понимал, почему в 14:00 пусто, а в 15:00 есть. Теперь видно
---  весь день целиком, занятые часы помечены и недоступны для выбора.
+--  Зачем: раньше занятое время исчезало из списка, и пациент
+--  не понимал, почему в 14:00 пусто, а в 15:00 есть.
 --
---  free_slots() остаётся как был — им по-прежнему пользуются для
---  проверки занятости перед записью.
+--  Проверочные запросы вынесены в 099_check.sql.
 --
 --  Запускать в Supabase → SQL Editor → Run.
 --  Повторный запуск безопасен.
 -- ============================================================
+
+-- ============================================================
+--  0. ФУНКЦИЯ ПРИВЕДЕНИЯ (нужна, даже если 008 не запускалась)
+-- ============================================================
+
+create or replace function public.safe_time(p_text text)
+returns time
+language sql immutable
+as $$
+  select case
+           when p_text ~ '^\d{1,2}:\d{2}(:\d{2})?$' then p_text::time
+         end;
+$$;
+
+grant execute on function public.safe_time(text) to anon, authenticated;
 
 create or replace function public.day_slots(p_doctor uuid, p_date date)
 returns table (slot_time time, slot_state text)
@@ -77,23 +90,3 @@ begin
 end $$;
 
 grant execute on function public.day_slots(uuid, date) to anon, authenticated;
-
--- ============================================================
---  ПРОВЕРКА: ближайшие дни по одному врачу
---  Ожидаем: пн — 10 строк (09:00…18:00, из них 13:00 = обед,
---                значит свободных 9),
---           сб — 7 строк 10:00…17:00,
---           вс — ни одной строки.
--- ============================================================
-
-select g.day::date                          as дата,
-       to_char(g.day, 'Dy')                 as день,
-       (select count(*) from public.day_slots(d.id, g.day::date))                        as всего,
-       (select count(*) from public.day_slots(d.id, g.day::date) s where s.slot_state = 'free')  as свободно,
-       (select count(*) from public.day_slots(d.id, g.day::date) s where s.slot_state = 'taken') as занято,
-       (select string_agg(s.slot_time::text, ' ' order by s.slot_time)
-          from public.day_slots(d.id, g.day::date) s where s.slot_state = 'free')         as свободные_часы
-  from public.doctors d
-  cross join generate_series(current_date, current_date + 6, interval '1 day') g
- where d.is_active
- order by d.name, g.day;

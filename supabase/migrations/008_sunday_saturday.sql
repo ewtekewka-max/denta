@@ -1,22 +1,42 @@
 -- ============================================================
---  Миграция 008
---  Воскресенье — выходной (записей нет вообще).
---  Суббота — запись только с 10:00 до 17:00.
+--  Миграция 008 (исправлена)
+--  Воскресенье — выходной. Суббота — запись только 10:00–17:00.
 --
---  Правила зашиты в двух местах:
---    • free_slots()         — какие слоты предлагать пациенту
---    • guard_booking_rules() — что вообще можно записать в таблицу
+--  ЧТО БЫЛО НЕ ТАК В ПЕРВОЙ ВЕРСИИ
+--  Колонка appointments.time имеет тип TEXT, а не TIME
+--  (см. 001_init.sql, строка 78). Я сравнивал её напрямую
+--  с time '10:00' — отсюда ошибка 42883.
 --
---  Второе важнее первого: даже если кто-то обойдёт форму и отправит
---  запрос напрямую, база не примет запись на воскресенье.
+--  Исправлено так: добавлена safe_time(text) -> time, она
+--  аккуратно приводит строку и возвращает NULL, если формат
+--  не тот. Всё, что сравнивается со временем, идёт через неё.
+--
+--  Проверочные запросы вынесены в 099_check.sql: раньше
+--  сломанный SELECT в конце откатывал всю миграцию целиком.
 --
 --  Запускать в Supabase → SQL Editor → Run.
 --  Повторный запуск безопасен.
 -- ============================================================
 
 -- ============================================================
+--  0. ПРИВЕДЕНИЕ ТЕКСТА КО ВРЕМЕНИ
+--     '09:00' / '9:00' / '09:00:00' -> time
+--     всё остальное -> NULL (а не ошибка)
+-- ============================================================
+
+create or replace function public.safe_time(p_text text)
+returns time
+language sql immutable
+as $$
+  select case
+           when p_text ~ '^\d{1,2}:\d{2}(:\d{2})?$' then p_text::time
+         end;
+$$;
+
+grant execute on function public.safe_time(text) to anon, authenticated;
+
+-- ============================================================
 --  1. СЛОТЫ: воскресенье закрыто, суббота 10:00–17:00
---     extract(dow): 0 = воскресенье, 6 = суббота
 -- ============================================================
 
 create or replace function public.free_slots(p_doctor uuid, p_date date)
@@ -28,7 +48,7 @@ declare
   t        time;
   v_dow    int;
   v_from   time;
-  v_until  time;   -- до какого времени слот должен успеть закончиться
+  v_until  time;
 begin
   select * into d from public.doctors where id = p_doctor;
   if d is null then return; end if;
@@ -38,7 +58,7 @@ begin
   -- воскресенье — выходной, свободного времени нет
   if v_dow = 0 then return; end if;
 
-  step := make_interval(mins => greatest(coalesce(d.slot_step, 30), 5));
+  step := make_interval(mins => greatest(coalesce(d.slot_step, 60), 5));
 
   v_from  := d.work_start;
   v_until := d.work_end;
@@ -79,9 +99,9 @@ end $$;
 grant execute on function public.free_slots(uuid, date) to anon, authenticated;
 
 -- ============================================================
---  2. СТОРОЖ ЗАПИСИ: те же правила, но на уровне таблицы
---     Полностью повторяет прежнюю логику (30 дней, прошлое, лимит 2)
---     и добавляет проверку дня недели и часов в субботу.
+--  2. СТОРОЖ ЗАПИСИ: правила на уровне таблицы
+--     Полностью повторяет прежнюю логику (30 дней, прошлое,
+--     лимит 2) и добавляет день недели и часы в субботу.
 -- ============================================================
 
 create or replace function public.guard_booking_rules()
@@ -90,8 +110,10 @@ declare
   v_active int;
   v_phone  text;
   v_dow    int;
+  v_time   time;
 begin
-  v_dow := extract(dow from new.date)::int;
+  v_dow  := extract(dow from new.date)::int;
+  v_time := public.safe_time(new.time);
 
   -- воскресенье закрыто. Отменённые записи не трогаем: их закрывают
   -- задним числом, и это не должно падать.
@@ -100,9 +122,11 @@ begin
       using errcode = 'P0001', hint = 'CLOSED_DAY';
   end if;
 
-  -- суббота: только с 10:00 до 17:00
-  if v_dow = 6 and new.status <> 'cancel'
-     and (new.time < time '10:00' or new.time > time '17:00') then
+  -- суббота: только с 10:00 до 17:00.
+  -- Если время в неожиданном формате (v_time is null) — не блокируем,
+  -- чтобы не мешать разбору старых данных.
+  if v_dow = 6 and new.status <> 'cancel' and v_time is not null
+     and (v_time < time '10:00' or v_time > time '17:00') then
     raise exception 'В субботу записываем с 10:00 до 17:00.'
       using errcode = 'P0001', hint = 'OUT_OF_HOURS';
   end if;
@@ -144,37 +168,10 @@ create trigger trg_booking_rules
   for each row execute function public.guard_booking_rules();
 
 -- ============================================================
---  3. ЧАСЫ НА САЙТЕ (если правились вручную)
+--  3. ЧАСЫ НА САЙТЕ
 -- ============================================================
 
 update public.settings
    set hours_week = 'Пн–Пт: 09:00 – 19:00 · Сб: 10:00 – 18:00',
        hours_sun  = 'Воскресенье — выходной'
  where id = 1;
-
--- ============================================================
---  4. ЕСЛИ НА СУББОТУ УЖЕ СТОЯТ ЗАПИСИ ВНЕ ОКНА
---     Показываем их, но не трогаем — решать вам.
--- ============================================================
-
-select a.date, a.time, a.name, a.status
-  from public.appointments a
- where extract(dow from a.date) = 6
-   and a.status <> 'cancel'
-   and (a.time < time '10:00' or a.time > time '17:00');
-
--- ============================================================
---  ПРОВЕРКА: слоты на ближайшие дни
--- ============================================================
-
-select d.name,
-       g.day::date                                   as дата,
-       to_char(g.day, 'Dy')                          as день,
-       coalesce(array_length(array(
-         select 1 from public.free_slots(d.id, g.day::date)
-       ), 1), 0)                                     as слотов,
-       (select min(s)::text from public.free_slots(d.id, g.day::date) s) as первый,
-       (select max(s)::text from public.free_slots(d.id, g.day::date) s) as последний
-  from public.doctors d
-  cross join generate_series(current_date, current_date + 12, interval '1 day') g
- order by d.name, g.day;

@@ -108,7 +108,7 @@ const AKTISH = (() => {
     'Коронки и протезы', 'Брекеты и элайнеры', 'Детский приём', 'Болит зуб — срочно'
   ];
 
-  const cache = { doctors: [], works: [], services: [], appointments: [], patients: [] };
+  const cache = { doctors: [], works: [], services: [], appointments: [], patients: [], patientIndex: {} };
   let memory = {};
   let session = null;
   let me = null;
@@ -276,7 +276,10 @@ const AKTISH = (() => {
     id: r.id, name: r.name || '', phone: r.phone || '', doctor: r.doctor_id,
     service: r.service || '', date: r.date, time: r.time, comment: r.comment || '',
     status: r.status || 'new', source: r.source || 'site', createdAt: r.created_at,
-    token: r.public_token || '', duration: r.duration_min || 60, patientId: r.patient_id || null
+    token: r.public_token || '', duration: r.duration_min || 60, patientId: r.patient_id || null,
+    /* заявка «любой свободный»: doctor === null до тех пор, пока её не примут */
+    autoAssign: !!r.auto_assign, claimedAt: r.claimed_at || null,
+    cancelledBy: r.cancelled_by || '', cancelReason: r.cancel_reason || ''
   });
   const mapSettings = (r) => ({
     name: r.name || DEFAULT_SETTINGS.name,
@@ -323,6 +326,7 @@ const AKTISH = (() => {
     ]);
     cache.appointments = (appts || []).map(mapAppt);
     cache.patients = (pats || []).map(mapPatient);
+    try { await loadPatientIndex(); } catch (e) { cache.patientIndex = {}; }
     try { await loadBlocks(); } catch (e) { cache.blocks = []; }
     try { await loadBusy(); } catch (e) { cache.busy = []; }
   }
@@ -526,6 +530,15 @@ const AKTISH = (() => {
   const getPatients = () => cache.patients.slice();
   const getPatient = (id) => cache.patients.find(p => p.id === id) || null;
 
+  /* Один человек — одна карточка. Сравниваем последние 9 цифр номера:
+     +996 700 111 222, 0700 111 222 и 700111222 — это один и тот же номер. */
+  const phoneKey = (v) => String(v || '').replace(/\D/g, '').slice(-9);
+  const findPatientByPhone = (phone) => {
+    const k = phoneKey(phone);
+    if (k.length < 6) return null;
+    return cache.patients.find(p => phoneKey(p.phone) === k) || null;
+  };
+
   /* ---------------- запись ---------------- */
   const rowDoctor = (p) => {
     const r = {};
@@ -653,6 +666,8 @@ const AKTISH = (() => {
       createdAt: new Date().toISOString(), token: uid()
     }, data);
 
+    appt.autoAssign = !appt.doctor;
+
     if (!CLOUD) {
       cache.appointments.push(appt);
       lsWrite(K.appts, cache.appointments);
@@ -712,15 +727,128 @@ const AKTISH = (() => {
   }
 
   /* ----- пациенты ----- */
-  function addPatient(data) {
-    const p = Object.assign({
-      id: uid(), name: '', phone: '', birth: '', allergy: '', notes: '',
-      doctor: (me && me.doctorId) || null, createdAt: new Date().toISOString(), visits: []
+  /* Карточка одна на человека: если номер уже есть — возвращаем её.
+     Поэтому двойной клик и два врача одновременно не создают дубликат. */
+  async function addPatient(data) {
+    const payload = Object.assign({
+      name: '', phone: '', birth: '', allergy: '', notes: ''
     }, data);
-    cache.patients.unshift(p);
-    if (CLOUD) rest('patients', { method: 'POST', body: Object.assign(rowPatient(p), { id: p.id }), prefer: 'return=minimal', what: 'Пациент' }).catch(fail);
-    else lsWrite(K.patients, cache.patients);
+    const doctor = payload.doctor || (me && me.doctorId) || null;
+
+    const found = findPatientByPhone(payload.phone);
+    if (found) return found;
+
+    const p = Object.assign({}, payload, {
+      id: uid(), doctor, createdAt: new Date().toISOString(), visits: []
+    });
+
+    if (!CLOUD) {
+      cache.patients.unshift(p);
+      lsWrite(K.patients, cache.patients);
+      return p;
+    }
+
+    /* ensure_patient ищет и вставляет в одной транзакции: если двое врачей
+       нажмут «создать» одновременно, карточка всё равно будет одна.
+       Вторую не даст создать и уникальный индекс в базе (012). */
+    try {
+      const id = await rpc('ensure_patient', {
+        p_name: p.name, p_phone: p.phone, p_doctor: doctor
+      });
+      if (typeof id === 'string' && id) p.id = id;
+    } catch (e) {
+      if (!/does not exist|schema cache/i.test(String((e && e.message) || ''))) {
+        fail(e); throw e;
+      }
+      await rest('patients', {
+        method: 'POST', body: Object.assign(rowPatient(p), { id: p.id }),
+        prefer: 'return=minimal', what: 'Пациент'
+      });
+    }
+
+    const extra = {};
+    if (p.birth)   extra.birth   = p.birth;
+    if (p.allergy) extra.allergy = p.allergy;
+    if (p.notes)   extra.notes   = p.notes;
+    if (Object.keys(extra).length) {
+      rest('patients?id=eq.' + p.id, {
+        method: 'PATCH', body: extra, prefer: 'return=minimal', what: 'Пациент'
+      }).catch(fail);
+    }
+
+    if (!getPatient(p.id)) cache.patients.unshift(p);
+    const pk = phoneKey(p.phone);
+    if (pk.length >= 6) cache.patientIndex[pk] = { id: p.id, name: p.name };
     return p;
+  }
+
+  /* Карточка по номеру телефона, в том числе заведённая другим врачом.
+     обычная карточка → полные данные;
+     locked: true     → карточка есть, но открыта другому;
+     null             → карточки нет, можно создавать. */
+  async function patientCard(phone) {
+    if (!CLOUD) {
+      const p = findPatientByPhone(phone);
+      return p ? Object.assign({}, p, { visible: true }) : null;
+    }
+
+    if (phoneKey(phone).length < 6) return null;
+
+    let raw = null;
+    try {
+      raw = await rpc('patient_card', { p_phone: String(phone || '') });
+    } catch (e) {
+      if (/does not exist|schema cache/i.test(String((e && e.message) || ''))) {
+        const p = findPatientByPhone(phone);
+        return p ? Object.assign({}, p, { visible: true }) : null;
+      }
+      throw e;
+    }
+
+    if (!raw) return null;
+
+    if (raw.locked) {
+      return { id: raw.id, name: raw.full_name || '', locked: true, visible: false };
+    }
+
+    const p = Object.assign(mapPatient(raw), { visible: true });
+    const i = cache.patients.findIndex(x => x.id === p.id);
+    if (i >= 0) cache.patients[i] = p;
+    else cache.patients.unshift(p);
+    return p;
+  }
+
+  /* «Есть ли карточка у этого номера» — для метки в списке записей.
+     Сначала память, потом индекс из базы: он знает и про чужие карточки. */
+  function cardFor(phone) {
+    const k = phoneKey(phone);
+    if (k.length < 6) return null;
+
+    const p = findPatientByPhone(phone);
+    if (p) return { id: p.id, name: p.name, loaded: true };
+
+    const hit = (cache.patientIndex || {})[k];
+    return hit ? { id: hit.id, name: hit.name, loaded: false } : null;
+  }
+
+  async function loadPatientIndex() {
+    if (!CLOUD) {
+      const idx = {};
+      cache.patients.forEach(p => {
+        const k = phoneKey(p.phone);
+        if (k.length >= 6) idx[k] = { id: p.id, name: p.name };
+      });
+      cache.patientIndex = idx;
+      return idx;
+    }
+
+    const rows = await rpc('patient_cards_index', {});
+    const idx = {};
+    (rows || []).forEach(r => {
+      if (r && r.phone_tail) idx[r.phone_tail] = { id: r.patient_id, name: r.full_name };
+    });
+    cache.patientIndex = idx;
+    return idx;
   }
 
   function updatePatient(id, patch) {
@@ -1010,16 +1138,19 @@ const AKTISH = (() => {
     if (!CLOUD) {
       const a = cache.appointments.find(x => x.token === token);
       if (!a) return null;
+      /* у заявки «любой свободный» врач ещё не назначен — не показываем заглушку */
       return { id: a.id, date: a.date, time: a.time, status: a.status, service: a.service,
-               doctorName: doctorName(a.doctor), name: a.name, comment: a.comment, duration: a.duration || 60 };
+               doctorName: a.doctor ? doctorName(a.doctor) : '', name: a.name,
+               comment: a.comment, duration: a.duration || 60, autoAssign: !a.doctor };
     }
     const rows = await rpc('appointment_by_token', { p_token: token });
     const r = rows && rows[0];
     if (!r) return null;
     return {
       id: r.id, date: r.appt_date, time: r.appt_time, status: r.status,
-      service: r.service, doctorName: r.doctor_name, name: r.patient_name,
-      comment: r.comment, duration: r.duration_min || 60
+      service: r.service, doctorName: r.doctor_name || '', name: r.patient_name,
+      comment: r.comment, duration: r.duration_min || 60,
+      autoAssign: !r.doctor_name
     };
   }
 
@@ -1032,6 +1163,100 @@ const AKTISH = (() => {
       return true;
     }
     return await rpc('cancel_appointment', { p_token: token });
+  }
+
+  /* ---------------- приём заявки врачом ---------------- */
+
+  /* Атомарно: двое нажали «Принять» одновременно — второй получит
+     «уже взяли», а запись останется целой. Всё решает база. */
+  async function claimAppointment(id, doctorId) {
+    if (!CLOUD) {
+      const a = cache.appointments.find(x => x.id === id);
+      if (!a) return { ok: false, reason: 'not_found' };
+      const my = doctorId || (me && me.doctorId) || a.doctor;
+      if (a.doctor && a.doctor !== my) return { ok: false, reason: 'taken' };
+      a.doctor = my;
+      a.status = 'confirmed';
+      a.autoAssign = false;
+      lsWrite(K.appts, cache.appointments);
+      return { ok: true, reason: 'claimed', doctor_id: my };
+    }
+
+    const r = await rpc('claim_appointment', { p_id: id });
+    if (r && r.ok) {
+      const i = cache.appointments.findIndex(x => x.id === id);
+      if (i >= 0) {
+        cache.appointments[i] = Object.assign({}, cache.appointments[i], {
+          doctor: r.doctor_id || (me && me.doctorId),
+          status: 'confirmed',
+          autoAssign: false,
+          claimedAt: new Date().toISOString()
+        });
+      }
+    }
+    return r || { ok: false, reason: 'error' };
+  }
+
+  /* Админ назначает врача на заявку «любой свободный» */
+  async function assignAppointment(id, doctorId) {
+    if (!CLOUD) {
+      const a = cache.appointments.find(x => x.id === id);
+      if (!a) return { ok: false, reason: 'not_found' };
+      const busy = cache.appointments.some(x =>
+        x.id !== id && x.doctor === doctorId && x.date === a.date &&
+        x.time === a.time && x.status !== 'cancel');
+      if (busy) return { ok: false, reason: 'busy' };
+      a.doctor = doctorId; a.status = 'confirmed'; a.autoAssign = false;
+      lsWrite(K.appts, cache.appointments);
+      return { ok: true, reason: 'assigned' };
+    }
+
+    const r = await rpc('assign_appointment', { p_id: id, p_doctor: doctorId });
+    if (r && r.ok) {
+      const i = cache.appointments.findIndex(x => x.id === id);
+      if (i >= 0) {
+        cache.appointments[i] = Object.assign({}, cache.appointments[i], {
+          doctor: doctorId, status: 'confirmed', autoAssign: false
+        });
+      }
+    }
+    return r || { ok: false, reason: 'error' };
+  }
+
+  /* Отмена сотрудником. Пациент отменяет по своей ссылке — cancelByToken. */
+  async function cancelBooking(id, reason) {
+    if (!CLOUD) {
+      const a = cache.appointments.find(x => x.id === id);
+      if (!a) return { ok: false, reason: 'not_found' };
+      a.status = 'cancel';
+      a.cancelledBy = 'staff';
+      a.cancelReason = reason || '';
+      lsWrite(K.appts, cache.appointments);
+      return { ok: true, reason: 'cancelled' };
+    }
+
+    const r = await rpc('cancel_booking', { p_id: id, p_reason: reason || null });
+    if (r && r.ok) {
+      const i = cache.appointments.findIndex(x => x.id === id);
+      if (i >= 0) {
+        cache.appointments[i] = Object.assign({}, cache.appointments[i], {
+          status: 'cancel', cancelledBy: 'staff', cancelReason: reason || ''
+        });
+      }
+    }
+    return r || { ok: false, reason: 'error' };
+  }
+
+  /* Кто свободен в это время — по данным базы */
+  async function freeDoctors(date, time) {
+    if (!CLOUD) {
+      return publicDoctors()
+        .filter(d => !cache.appointments.some(a =>
+          a.doctor === d.id && a.date === date && a.time === time && a.status !== 'cancel'))
+        .map(d => ({ id: d.id, name: d.name }));
+    }
+    const rows = await rpc('free_doctors', { p_date: date, p_time: time });
+    return (rows || []).map(r => ({ id: r.doctor_id, name: r.doctor_name }));
   }
 
   async function rescheduleByToken(token, isoDate, hhmm) {
@@ -1148,6 +1373,7 @@ const AKTISH = (() => {
     getAppointments, addAppointment, updateAppointment, removeAppointment,
     /* пациенты */
     getPatients, getPatient, addPatient, updatePatient,
+    findPatientByPhone, patientCard, cardFor, loadPatientIndex,
     /* авторизация */
     login, logout, refreshSession,
     get me() { return me; },
@@ -1162,6 +1388,7 @@ const AKTISH = (() => {
     get BUSY() { return (cache.busy || []).slice(); },
     /* самообслуживание пациента */
     appointmentByToken, cancelByToken, rescheduleByToken,
+    claimAppointment, assignAppointment, cancelBooking, freeDoctors,
     /* подтверждение номера и уведомления */
     startVerification, checkVerification, bookingQuota, tgLink, myStaff,
     /* фото и утилиты */

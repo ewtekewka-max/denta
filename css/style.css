@@ -473,3 +473,40 @@ a.contact-row:hover b{color:var(--brand-dark)}
   .list-item .time{width:46px;font-size:.86rem}
   .panel-head h3{font-size:.95rem}
 }
+
+/* ============================================================
+   Карточка пациента из списка записей
+   Имя стало кнопкой: клик открывает карточку или форму создания.
+   ============================================================ */
+.list-item .li-name{
+  background:none;border:0;padding:0;margin:0;font:inherit;font-weight:700;
+  color:var(--brand-dark);text-align:left;cursor:pointer;
+  text-decoration:underline;text-decoration-color:rgba(14,124,104,.35);
+  text-underline-offset:3px;border-radius:4px;
+}
+.list-item .li-name:hover{color:var(--brand);text-decoration-color:var(--brand)}
+.list-item .li-name:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.list-item .li-name:disabled{opacity:.6;cursor:default}
+
+.flag{
+  font-size:.66rem;font-weight:700;padding:2px 7px;border-radius:999px;
+  margin-left:6px;white-space:nowrap;vertical-align:1px;letter-spacing:.02em;
+}
+.flag--ok{background:var(--brand-soft);color:var(--brand-dark)}
+.flag--none{background:#fbeccd;color:#96690f}
+
+@media (max-width:720px){
+  .list-item .li-name{white-space:normal;line-height:1.2}
+  .flag{display:inline-block;margin-top:3px;margin-left:0}
+}
+
+
+/* ============================================================
+   Брони: заявка «любой свободный врач»
+   ============================================================ */
+.flag--pool{background:#e8eefc;color:#3b5b9a}
+.mini-select{
+  font-size:.8rem;padding:6px 8px;border:1px solid var(--line);border-radius:9px;
+  background:#fff;color:var(--ink);max-width:150px;
+}
+#bkSlots .slot.is-picked{background:var(--brand);border-color:var(--brand);color:#fff}

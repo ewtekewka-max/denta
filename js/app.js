@@ -352,18 +352,26 @@
 
     const isFree = (list, t) => (list || []).some(s => (s.time || s) === t && (s.state === undefined || s.state === 'free'));
 
+    /* «Любой свободный» не привязываем к первому попавшемуся врачу:
+       заявка уходит в общий пул, её принимает тот, кто свободен.
+       Уведомление получает каждый свободный врач в это время. */
     let doctorId = pickedDoctor;
+    let pooled = false;
+
     if (pickedDoctor === 'any') {
       const docs = AKTISH.publicDoctors();
+      let anyFree = false;
       for (const d of docs) {
         const list = await AKTISH.daySlots(d.id, isoDate);
-        if (isFree(list, chosen)) { doctorId = d.id; break; }
+        if (isFree(list, chosen)) { anyFree = true; break; }
       }
-      if (doctorId === 'any') {
+      if (!anyFree) {
         showError('Это время только что заняли. Выберите другое.');
         await refreshSlots();
         return;
       }
+      doctorId = null;   // пул: врач ещё не назначен
+      pooled = true;
     } else {
       const fresh = await AKTISH.daySlots(doctorId, isoDate);
       if (!isFree(fresh, chosen)) {
@@ -451,8 +459,11 @@
     const linkBox = document.getElementById('bookingLink');
     if (linkBox && appt && appt.token) {
       const url = location.origin + location.pathname.replace(/index\.html$/, '') + 'my.html?t=' + appt.token;
+      const poolNote = pooled
+        ? '<br><small class="muted">Вы выбрали «любой свободный» — заявку видят все свободные врачи, первый освободившийся её примет. Ссылка ниже остаётся вашей: по ней можно отменить запись в любой момент.</small>'
+        : '';
       linkBox.innerHTML = 'Управлять записью: <a href="' + url + '">открыть ссылку</a>' +
-        '<br><small class="muted">Сохраните её — по ней можно перенести или отменить запись.</small>';
+        '<br><small class="muted">Сохраните её — по ней можно перенести или отменить запись.</small>' + poolNote;
       linkBox.style.display = 'block';
     } else if (linkBox) {
       linkBox.style.display = 'none';
