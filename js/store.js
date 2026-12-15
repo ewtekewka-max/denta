@@ -997,8 +997,9 @@ const AKTISH = (() => {
     const lunchS = d.lunchStart ? toMin(d.lunchStart) : null;
     const lunchE = d.lunchEnd ? toMin(d.lunchEnd) : null;
 
+    /* занято, если это время занял свой врач ИЛИ заявка «любой» (миграция 014: один слот — одна запись) */
     const busy = cache.appointments
-      .filter(a => a.doctor === doctorId && a.date === isoDate && a.status !== 'cancel')
+      .filter(a => (a.doctor === doctorId || !a.doctor) && a.date === isoDate && a.status !== 'cancel')
       .map(a => [toMin(a.time), toMin(a.time) + (a.duration || 60)]);
 
     (cache.blocks || [])
@@ -1051,8 +1052,9 @@ const AKTISH = (() => {
     const lunchS = d.lunchStart ? toMin(d.lunchStart) : null;
     const lunchE = d.lunchEnd ? toMin(d.lunchEnd) : null;
 
+    /* занято, если это время занял свой врач ИЛИ заявка «любой» (миграция 014: один слот — одна запись) */
     const busy = cache.appointments
-      .filter(a => a.doctor === doctorId && a.date === isoDate && a.status !== 'cancel')
+      .filter(a => (a.doctor === doctorId || !a.doctor) && a.date === isoDate && a.status !== 'cancel')
       .map(a => [toMin(a.time), toMin(a.time) + (a.duration || 60)]);
 
     (cache.blocks || [])
@@ -1175,6 +1177,9 @@ const AKTISH = (() => {
       if (!a) return { ok: false, reason: 'not_found' };
       const my = doctorId || (me && me.doctorId) || a.doctor;
       if (a.doctor && a.doctor !== my) return { ok: false, reason: 'taken' };
+      const clash = cache.appointments.some(x =>
+        x.id !== id && x.date === a.date && x.time === a.time && x.status !== 'cancel');
+      if (clash && !a.doctor) return { ok: false, reason: 'busy' };
       a.doctor = my;
       a.status = 'confirmed';
       a.autoAssign = false;
@@ -1203,7 +1208,7 @@ const AKTISH = (() => {
       const a = cache.appointments.find(x => x.id === id);
       if (!a) return { ok: false, reason: 'not_found' };
       const busy = cache.appointments.some(x =>
-        x.id !== id && x.doctor === doctorId && x.date === a.date &&
+        x.id !== id && x.date === a.date &&
         x.time === a.time && x.status !== 'cancel');
       if (busy) return { ok: false, reason: 'busy' };
       a.doctor = doctorId; a.status = 'confirmed'; a.autoAssign = false;
@@ -1252,7 +1257,7 @@ const AKTISH = (() => {
     if (!CLOUD) {
       return publicDoctors()
         .filter(d => !cache.appointments.some(a =>
-          a.doctor === d.id && a.date === date && a.time === time && a.status !== 'cancel'))
+          (a.doctor === d.id || !a.doctor) && a.date === date && a.time === time && a.status !== 'cancel'))
         .map(d => ({ id: d.id, name: d.name }));
     }
     const rows = await rpc('free_doctors', { p_date: date, p_time: time });
