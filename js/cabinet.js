@@ -705,10 +705,27 @@
 
     switch (action) {
       case 'confirm': {
+        /* Через claim_appointment, а не прямым PATCH: врач должен закрепиться
+           за записью, иначе статус «подтверждена» ставился при doctor_id = null,
+           слот оставался свободным для всех, а запись висела ничьей. */
         el.disabled = true;
-        AKTISH.updateAppointment(id, { status: 'confirmed' })
-          .then(() => { toast('Запись подтверждена'); render(); })
-          .catch(() => { el.disabled = false; render(); });
+        try {
+          const r = await AKTISH.claimAppointment(id, state.doctor && state.doctor.id);
+          if (r && r.ok) {
+            toast(r.reason === 'already' ? 'Эта запись уже ваша' : 'Запись подтверждена — время занято за вами');
+          } else if (r && r.reason === 'taken') {
+            toast('Уже взял ' + (r.doctor || 'другой врач'));
+          } else if (r && r.reason === 'busy') {
+            toast('Это время уже занято — принять нельзя');
+          } else if (r && r.reason === 'cancelled') {
+            toast('Запись отменена');
+          } else {
+            toast('Не удалось подтвердить');
+          }
+        } catch (e) {
+          toast('Не удалось подтвердить: ' + (e.message || ''));
+        }
+        render();
         break;
       }
       case 'done': {
